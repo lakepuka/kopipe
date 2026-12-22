@@ -10,6 +10,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 検証しかしないので読み取りだけ許す（依存パッケージが乗っ取られても書き込ませない）。
+permissions:
+  contents: read
+
 jobs:
   build:
     # kopipe は Windows 専用（Win32 クリップボード API 依存）なので Windows で検証する。

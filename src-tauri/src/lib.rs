@@ -154,6 +154,7 @@ pub fn run() {
             tags::set_clip_note,
             tags::set_clip_tags,
             tags::list_tags,
+            system::autostart::set_autostart,
             system::clipboard::paste_clip,
             system::clipboard::paste_image,
             system::clipboard::paste_files,

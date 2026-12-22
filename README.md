@@ -79,7 +79,13 @@ for v0.1.0).
 kopipe runs entirely on your computer. Your clipboard history is stored in a
 local SQLite database at `%APPDATA%\io.github.lakepuka.kopipe\kopipe.db` and
 never leaves the device. There are no accounts, no analytics, and no servers —
-kopipe makes no network connections during normal use.
+kopipe makes no network connections during normal use. Previewing copied HTML
+("Web" view) never loads remote images or styles.
+
+Content that an app marks as "do not record" (as many password managers do) is
+skipped, following the same Windows convention as the built‑in Win+V history.
+Anything else you copy — including a password copied from an app that doesn't set
+that mark — is stored unencrypted, so delete such items if you don't want them kept.
 
 > One exception: an **optional update check** (on by default, toggle in
 > Settings → Updates) contacts GitHub once on launch to compare version numbers

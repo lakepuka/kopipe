@@ -25,6 +25,7 @@ import {
   pasteText,
   resetAppSettings,
   searchClips,
+  setAutostart,
   setClipNote,
   setClipTags,
   setImageLimit,
@@ -150,6 +151,9 @@ describe("api", () => {
 
     setShortcut("Control+KeyK");
     expect(mockInvoke).toHaveBeenCalledWith("set_shortcut", { accelerator: "Control+KeyK" });
+
+    setAutostart(true);
+    expect(mockInvoke).toHaveBeenCalledWith("set_autostart", { enabled: true });
 
     setImageLimit(256);
     expect(mockInvoke).toHaveBeenCalledWith("set_image_limit", { mb: 256 });

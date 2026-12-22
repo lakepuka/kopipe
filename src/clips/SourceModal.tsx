@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
 
 import { useT } from "../i18n";
+import { previewDoc } from "../lib/previewDoc";
 
 type View = "plain" | "html" | "web";
 
 // SourceModal — クリップの中身を表示し、その場で編集して貼り付けられるビューワー。
 // プレーン / HTML(ソース) は編集可能なテキストエリア、Web は描画プレビュー（編集中の
-// HTML を反映）。Web は sandbox 付き iframe でスクリプトを一切実行しない（無害化）。
+// HTML を反映）。Web は sandbox 付き iframe でスクリプトを一切実行せず、外部の画像や
+// CSS も読み込まない（previewDoc）。
 // 「貼り付け」は表示中の文字列をそのまま元アプリへ貼り付ける。「選択部分のみ貼り付け」は
 // テキストエリアで選んだ範囲だけを貼る。どちらも paste_clip 経由なので、貼った内容は
 // 元と違えば新しい履歴として保存される（バックエンドが貼り付けと同時に記録する）。
@@ -85,7 +87,12 @@ export function SourceModal({
         )}
         {view === "web" && html ? (
           // sandbox（許可なし）でスクリプトを実行させずに、編集中の HTML を描画する。
-          <iframe className="source-modal-web" sandbox="" srcDoc={htmlDraft} title="web" />
+          <iframe
+            className="source-modal-web"
+            sandbox=""
+            srcDoc={previewDoc(htmlDraft)}
+            title="web"
+          />
         ) : (
           <textarea
             ref={bodyRef}

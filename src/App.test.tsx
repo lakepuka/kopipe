@@ -22,8 +22,6 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-autostart", () => ({
-  enable: vi.fn(),
-  disable: vi.fn(),
   isEnabled: vi.fn(() => Promise.resolve(false)),
 }));
 

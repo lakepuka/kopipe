@@ -41,6 +41,8 @@ export const imageStorageBytes = () => invoke<number>("image_storage_bytes");
 export const imageDirPath = () => invoke<string>("image_dir_path");
 export const appVersion = () => invoke<string>("app_version");
 export const setShortcut = (accelerator: string) => invoke("set_shortcut", { accelerator });
+// 自動起動の切り替え。プラグインの enable() は exe のパスを引用符なしで登録するので使わない。
+export const setAutostart = (enabled: boolean) => invoke("set_autostart", { enabled });
 export const setImageLimit = (mb: number) => invoke("set_image_limit", { mb });
 export const clearClips = (kind: "text" | "image" | "files") => invoke("clear_clips", { kind });
 export const resetAppSettings = () => invoke("reset_settings");
