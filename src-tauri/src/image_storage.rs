@@ -91,6 +91,25 @@ pub fn image_thumb_data_url(id: i64, state: State<'_, AppState>) -> Result<Strin
     Ok(url)
 }
 
+/// 画像ファイルを消す（メモリ上のサムネイルも捨てる）。既に無いなら成功とみなす。
+/// 他アプリが開いている等で消せなければ Err。呼び出し側は行を残すこと（行だけ消すと、
+/// 履歴からは消えたのに画像がディスクに残り、ユーザーが気づけなくなる）。
+pub(crate) fn remove_image_file(path: &str) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("failed to delete image file: {e}")),
+    }
+    if let Ok(mut cache) = THUMB_CACHE.lock() {
+        if let Some((map, total)) = cache.as_mut() {
+            if let Some(url) = map.remove(path) {
+                *total -= url.len();
+            }
+        }
+    }
+    Ok(())
+}
+
 /// 縦横比を保って THUMB_MAX_W × THUMB_MAX_H に収まる大きさ（拡大はしない）。（テスト対象）
 fn thumb_size(w: u32, h: u32) -> (u32, u32) {
     let s = (THUMB_MAX_W as f64 / w as f64)
@@ -270,7 +289,9 @@ pub fn enforce_image_limit(state: &AppState, limit_bytes: u64) -> Result<u64, St
             break;
         }
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        let _ = std::fs::remove_file(&path);
+        if remove_image_file(&path).is_err() {
+            continue; // 消せなかった画像は行ごと残し、次の機会に消す
+        }
         conn.execute("DELETE FROM clips WHERE id = ?1", [id])
             .map_err(|e| e.to_string())?;
         total = total.saturating_sub(size);

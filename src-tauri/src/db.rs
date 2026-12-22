@@ -54,6 +54,9 @@ pub fn open_state(db_path: &Path) -> rusqlite::Result<AppState> {
     let conn = Connection::open(db_path)?;
     // clip_tags の ON DELETE CASCADE を効かせる（SQLite は既定で外部キーが無効）。
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    // 消した行の中身をゼロで上書きする。SQLite の既定では DELETE しても空きページに本文が
+    // 残り、履歴から消したパスワード等を DB ファイルから読み出せてしまう。
+    conn.execute_batch("PRAGMA secure_delete = ON;")?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS clips (
             id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,11 +99,28 @@ pub fn open_state(db_path: &Path) -> rusqlite::Result<AppState> {
     dedupe_clips(&conn)?;
     // 外部キーが無効なまま消えた行の残骸を掃除し、どこからも参照されないタグを落とす。
     crate::tags::prune_orphans(&conn)?;
+    // secure_delete を入れる前に消された行の残骸を一掃する（初回だけ）。
+    scrub_free_pages_once(&conn)?;
     // 設定テーブルを用意する。
     crate::settings::init(&conn)?;
     Ok(AppState {
         db: Mutex::new(conn),
     })
+}
+
+/// secure_delete 導入前の空きページに残った本文を、DB の詰め直し（VACUUM）で 1 度だけ消す。
+/// 済み印は user_version に置く（settings だと「初期設定に戻す」で消え、毎回走ってしまう）。
+fn scrub_free_pages_once(conn: &Connection) -> rusqlite::Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version >= 1 {
+        return Ok(());
+    }
+    // 空き容量不足などで失敗しても起動は止めない。印を付けず次回起動でやり直す。
+    if let Err(e) = conn.execute_batch("VACUUM;") {
+        eprintln!("db: VACUUM に失敗しました（次回起動で再試行）: {e}");
+        return Ok(());
+    }
+    conn.execute_batch("PRAGMA user_version = 1;")
 }
 
 /// 既存データの重複を整理する（起動時に一度）。同一内容（テキスト/ファイルは content、
@@ -140,4 +160,55 @@ pub(crate) fn dedupe_clips(conn: &Connection) -> rusqlite::Result<()> {
         [],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// DB ファイルの生バイト列に文字列が残っているか。
+    fn file_contains(path: &Path, needle: &str) -> bool {
+        let bytes = std::fs::read(path).unwrap();
+        bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+    }
+
+    /// 消した本文が DB ファイルに残らない（導入前に消した分も、導入後に消した分も）。
+    /// ファイルの中身を見るテストなので、ここだけは一時フォルダに実ファイルの DB を作る。
+    #[test]
+    fn deleted_content_does_not_remain_in_db_file() {
+        let path = std::env::temp_dir().join(format!("kopipe_scrub_{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let old = "OLD-SECRET-before-upgrade";
+        let new = "NEW-SECRET-after-upgrade";
+
+        // 旧バージョン相当: secure_delete なしで消した状態を作る。
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "PRAGMA secure_delete = OFF;
+                 CREATE TABLE clips (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL,
+                    content_lower TEXT NOT NULL, created_at INTEGER NOT NULL,
+                    bookmark INTEGER NOT NULL DEFAULT 0);",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO clips (content, content_lower, created_at) VALUES (?1, ?1, 1)",
+                [old],
+            )
+            .unwrap();
+            conn.execute("DELETE FROM clips", []).unwrap();
+        }
+        assert!(file_contains(&path, old)); // 前提: 旧動作では残っている
+
+        {
+            let s = open_state(&path).unwrap();
+            assert!(!file_contains(&path, old));
+            crate::clips::record_clip(&s, new).unwrap();
+            assert!(file_contains(&path, new));
+            s.lock().unwrap().execute("DELETE FROM clips", []).unwrap();
+        }
+        assert!(!file_contains(&path, new));
+        std::fs::remove_file(&path).unwrap();
+    }
 }

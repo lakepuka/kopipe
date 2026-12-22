@@ -175,16 +175,34 @@ pub(crate) fn setup_clipboard_monitor(app: &AppHandle) {
                 continue;
             }
 
+            // パスワードマネージャー等が「履歴に残すな」と印を付けた内容は読まずに捨てる。
+            // 読んでいる最中に差し替わることもあるので、各形式を読んだ後・保存する前にも
+            // 確かめ直す（そのときは seen_seq を進めず、次の周回で判定し直す）。
+            match super::win32::clipboard_opted_out() {
+                Some(false) => {}
+                Some(true) => {
+                    seen_seq = seq;
+                    continue;
+                }
+                None => continue, // 他アプリが開いていて判定できない → 次の周回で
+            }
+            let still_allowed = || super::win32::clipboard_opted_out() == Some(false);
+
             // まずテキストを試す。読めたらこのラウンドはテキストとして処理。
             if let Ok(text) = app.clipboard().read_text() {
+                let is_new = !text.trim().is_empty() && text != last_text;
+                // 同じクリップにリッチ形式(HTML)があれば併せて保存する。
+                let html = if is_new {
+                    super::win32::read_clipboard_html()
+                } else {
+                    None
+                };
+                if !still_allowed() {
+                    continue;
+                }
                 seen_seq = seq;
-                if !text.trim().is_empty() && text != last_text {
+                if is_new {
                     last_text = text.clone();
-                    // 同じクリップにリッチ形式(HTML)があれば併せて保存する。
-                    #[cfg(windows)]
-                    let html = super::win32::read_clipboard_html();
-                    #[cfg(not(windows))]
-                    let html: Option<String> = None;
                     match record_text(&app.state::<AppState>(), &text, html.as_deref()) {
                         Ok(true) => {
                             let _ = app.emit("clips-changed", ());
@@ -200,6 +218,9 @@ pub(crate) fn setup_clipboard_monitor(app: &AppHandle) {
             #[cfg(windows)]
             {
                 if let Some(files) = super::win32::read_clipboard_files() {
+                    if !still_allowed() {
+                        continue;
+                    }
                     seen_seq = seq;
                     let joined = files.join("\n");
                     if !joined.is_empty() && joined != last_files {
@@ -218,6 +239,9 @@ pub(crate) fn setup_clipboard_monitor(app: &AppHandle) {
 
             // それも無ければ画像を試す。
             if let Ok(img) = app.clipboard().read_image() {
+                if !still_allowed() {
+                    continue;
+                }
                 seen_seq = seq;
                 let rgba = img.rgba();
                 if rgba.is_empty() {

@@ -76,13 +76,64 @@ pub fn restore(app: &AppHandle) {
         Action::Record(v) => {
             let _ = settings::set_value(&state, KEY, if v { "true" } else { "false" });
         }
-        Action::Enable => match manager.enable() {
+        Action::Enable => match enable(app) {
             Ok(()) => println!("autostart: 自動起動の設定が消えていたので復元しました"),
             Err(e) => eprintln!("autostart: 復元に失敗しました: {e}"),
         },
     }
 
     ensure_flag(&state, &manager);
+    // 旧バージョンが引用符なしで登録したエントリもここで直す。
+    quote_run_entry(app);
+}
+
+/// 自動起動を有効にする。プラグインの enable を直接呼ばず、必ずここを通すこと。
+fn enable(app: &AppHandle) -> Result<(), String> {
+    app.autolaunch().enable().map_err(|e| e.to_string())?;
+    quote_run_entry(app);
+    Ok(())
+}
+
+/// 設定画面・初回案内からの切り替え。
+#[tauri::command]
+pub fn set_autostart(enabled: bool, app: AppHandle) -> Result<(), String> {
+    if enabled {
+        enable(&app)
+    } else {
+        app.autolaunch().disable().map_err(|e| e.to_string())
+    }
+}
+
+/// Run キーの exe パスを引用符で囲む。プラグイン（auto-launch）はパスをそのまま書くため、
+/// `C:\Users\Taro Yamada\...` のように空白を含むと Windows は `C:\Users\Taro.exe` から順に
+/// 探し、そこに置かれた別の exe がログイン時に実行されてしまう。
+fn quote_run_entry(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        use super::win32::{read_run_value, write_run_value};
+
+        let name = &app.package_info().name; // プラグインが使う値の名前と同じ
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let Some(current) = read_run_value(name) else {
+            return; // 自動起動が無効
+        };
+        if let Some(fixed) = quoted_command(&current, &exe.display().to_string()) {
+            if let Err(e) = write_run_value(name, &fixed) {
+                eprintln!("autostart: 引用符の付け直しに失敗しました: {e}");
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// `current` が引用符なしの `exe`（＋引数）なら、exe を引用符で囲んだものを返す。
+/// 既に囲まれている・別の exe を指している場合は触らない（None）。（テスト対象）
+fn quoted_command(current: &str, exe: &str) -> Option<String> {
+    let args = current.strip_prefix(exe)?;
+    (args.is_empty() || args.starts_with(' ')).then(|| format!("\"{exe}\"{args}"))
 }
 
 /// 0.3.1 以前に登録した Run キーには FLAG が付いていない。そのままだとログイン時の起動を
@@ -118,6 +169,19 @@ mod tests {
         assert_eq!(decide(Some("true"), false), Action::Enable);
         // 希望が false なら OS 側が有効でも触らない。
         assert_eq!(decide(Some("false"), true), Action::None);
+    }
+
+    #[test]
+    fn quotes_only_our_own_unquoted_entry() {
+        let exe = r"C:\Users\Taro Yamada\AppData\Local\kopipe\kopipe.exe";
+        let quoted = format!("\"{exe}\" {FLAG}");
+        assert_eq!(
+            quoted_command(&format!("{exe} {FLAG}"), exe),
+            Some(quoted.clone())
+        );
+        assert_eq!(quoted_command(&quoted, exe), None); // 2 回目以降は何もしない
+        assert_eq!(quoted_command(r"D:\other\kopipe.exe", exe), None);
+        assert_eq!(quoted_command(&format!("{exe}.bak"), exe), None);
     }
 
     #[test]

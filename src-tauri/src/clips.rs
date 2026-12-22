@@ -110,8 +110,17 @@ pub fn record_files(state: &AppState, content: &str) -> Result<bool, String> {
 /// 同じ画像（hash 一致）が既にあれば新規追加せず最上段へ繰り上げる。
 pub fn record_image(state: &AppState, image_path: &str, hash: &str) -> Result<bool, String> {
     let conn = state.lock()?;
-    // 同じ画像（hash 一致）の既存行は消して入れ直す（最上段へ／重複排除）。同 hash は
-    // 同じ PNG を指すので image_path は同じ。ブックマーク・説明・タグは引き継ぐ。
+    let old_path: Option<String> = conn
+        .query_row(
+            "SELECT image_path FROM clips WHERE hash = ?1 AND kind = 'image' ORDER BY id DESC LIMIT 1",
+            [hash],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .flatten();
+    // 同じ画像（hash 一致）の既存行は消して入れ直す（最上段へ／重複排除）。
+    // ブックマーク・説明・タグは引き継ぐ。
     let carry = take_existing_meta(&conn, "hash = ?1 AND kind = 'image'", hash)?;
     conn.execute(
         "INSERT INTO clips (content, content_lower, created_at, bookmark, kind, image_path, hash)
@@ -120,7 +129,23 @@ pub fn record_image(state: &AppState, image_path: &str, hash: &str) -> Result<bo
     )
     .map_err(|e| e.to_string())?;
     restore_meta(&conn, conn.last_insert_rowid(), &carry)?;
+    // 保存先フォルダを変えた後に同じ画像をコピーすると、旧フォルダの PNG はどの行からも
+    // 参照されなくなり、「履歴を消す」でも消えずに残り続ける。ここで片付ける。
+    if let Some(old) = old_path.filter(|old| is_different_file(old, image_path)) {
+        if let Err(e) = crate::image_storage::remove_image_file(&old) {
+            eprintln!("record_image: {e}");
+        }
+    }
     Ok(true)
+}
+
+/// 2 つのパスが別々の実在ファイルを指すか。大小文字や区切りの表記揺れで同じファイルを
+/// 「別物」と誤認すると、保存したばかりの画像を消してしまうので正規化して比べる。
+fn is_different_file(a: &str, b: &str) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a != b,
+        _ => false,
+    }
 }
 
 /// 新しい順に最大 `limit` 件返す。
@@ -164,7 +189,8 @@ pub fn delete_clip(id: i64, state: State<AppState>) -> Result<(), String> {
     delete_clip_inner(&conn, id)
 }
 
-/// 削除のコア。行を消し、画像行なら PNG ファイルも消す。テスト可能なよう Connection を受け取る。
+/// 削除のコア。画像行なら PNG ファイルを消してから行を消す（ファイルを消せなければ行も
+/// 残してエラーにする）。テスト可能なよう Connection を受け取る。
 fn delete_clip_inner(conn: &Connection, id: i64) -> Result<(), String> {
     // 画像ファイルがあれば消すためにパスを先に取得。
     let path: Option<String> = conn
@@ -174,15 +200,14 @@ fn delete_clip_inner(conn: &Connection, id: i64) -> Result<(), String> {
         .optional()
         .map_err(|e| e.to_string())?
         .flatten();
+    if let Some(p) = path {
+        crate::image_storage::remove_image_file(&p)?;
+    }
 
     conn.execute("DELETE FROM clips WHERE id = ?1", [id])
         .map_err(|e| e.to_string())?;
     // この行だけが使っていたタグは、一覧からも消す。
     crate::tags::prune_orphans(conn).map_err(|e| e.to_string())?;
-
-    if let Some(p) = path {
-        let _ = std::fs::remove_file(p); // 消せなくても致命的ではない
-    }
     Ok(())
 }
 
@@ -190,28 +215,51 @@ fn delete_clip_inner(conn: &Connection, id: i64) -> Result<(), String> {
 /// image のときは DB が参照している画像ファイルだけを消す（保存先の無関係ファイルは触らない）。
 #[tauri::command]
 pub fn clear_clips(kind: String, app: AppHandle, state: State<AppState>) -> Result<(), String> {
-    let conn = state.lock()?;
+    let result = {
+        let conn = state.lock()?;
+        clear_clips_inner(&conn, &kind)
+    };
+    // 一部だけ消せた場合も画面を実態に合わせる。
+    let _ = app.emit("clips-changed", ());
+    result
+}
+
+/// 種別ごとの全削除のコア。画像ファイルを消せなかった行は残し、最後にエラーで知らせる。
+fn clear_clips_inner(conn: &Connection, kind: &str) -> Result<(), String> {
+    let mut failed: Vec<i64> = Vec::new();
+    let mut error = None;
     if kind == "image" {
         let mut stmt = conn
-            .prepare("SELECT image_path FROM clips WHERE kind = 'image' AND image_path IS NOT NULL")
+            .prepare(
+                "SELECT id, image_path FROM clips WHERE kind = 'image' AND image_path IS NOT NULL",
+            )
             .map_err(|e| e.to_string())?;
-        let paths: Vec<String> = stmt
-            .query_map([], |r| r.get::<_, String>(0))
+        let images = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(|e| e.to_string())?
-            .filter_map(|r| r.ok())
-            .collect();
-        drop(stmt);
-        for p in paths {
-            let _ = std::fs::remove_file(p);
+            .collect::<Result<Vec<(i64, String)>, _>>()
+            .map_err(|e| e.to_string())?;
+        for (id, path) in images {
+            if let Err(e) = crate::image_storage::remove_image_file(&path) {
+                failed.push(id);
+                error = Some(e);
+            }
         }
     }
-    conn.execute("DELETE FROM clips WHERE kind = ?1", [&kind])
-        .map_err(|e| e.to_string())?;
+    // 埋め込むのは自分で引いた整数 id だけ（ユーザー入力は入らない）。
+    let keep = failed
+        .iter()
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    conn.execute(
+        &format!("DELETE FROM clips WHERE kind = ?1 AND id NOT IN ({keep})"),
+        [kind],
+    )
+    .map_err(|e| e.to_string())?;
     // 消えた行だけが使っていたタグは一覧からも消す。
-    crate::tags::prune_orphans(&conn).map_err(|e| e.to_string())?;
-    drop(conn);
-    let _ = app.emit("clips-changed", ());
-    Ok(())
+    crate::tags::prune_orphans(conn).map_err(|e| e.to_string())?;
+    error.map_or(Ok(()), Err)
 }
 
 /// 指定 id のブックマークフラグを反転し、反転後の状態を返す。
@@ -786,5 +834,54 @@ mod tests {
         }
         // PNG ファイルも消えている。
         assert!(!path.exists());
+    }
+
+    /// 保存先フォルダを変えた後の再コピーで、旧フォルダの PNG が孤児にならない。
+    #[test]
+    fn recopy_after_dir_change_removes_old_file() {
+        let s = mem();
+        let base = std::env::temp_dir().join("kopipe_test_dir_change");
+        let (a, b) = (base.join("a"), base.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let old = make_image(&s, &a, "same.png", 10);
+        let new = make_image(&s, &b, "same.png", 10); // hash はファイル名なので同一画像扱い
+        assert!(!Path::new(&old).exists());
+        assert!(Path::new(&new).exists());
+
+        // 表記が違うだけの同じファイルは消さない。
+        let respelled = new.to_uppercase();
+        record_image(&s, &respelled, "same.png").unwrap();
+        assert!(Path::new(&new).exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// 画像ファイルを消せないときは行を残してエラーにする（消えたように見せない）。
+    #[test]
+    fn delete_keeps_row_when_file_cannot_be_removed() {
+        let s = mem();
+        let dir = std::env::temp_dir().join("kopipe_test_undeletable");
+        // remove_file はフォルダに対して失敗するので「消せないファイル」の代わりに使う。
+        let blocked = dir.join("blocked.png");
+        std::fs::create_dir_all(&blocked).unwrap();
+        record_image(&s, &blocked.to_string_lossy(), "blocked").unwrap();
+        let ok = make_image(&s, &dir, "ok.png", 10);
+
+        let conn = s.lock().unwrap();
+        let id: i64 = conn
+            .query_row("SELECT id FROM clips WHERE hash = 'blocked'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(delete_clip_inner(&conn, id).is_err());
+        assert!(clear_clips_inner(&conn, "image").is_err());
+        assert!(!Path::new(&ok).exists()); // 消せるものは消えている
+        let left: Vec<String> = query_clips(&conn, "", 100, 0, false, false)
+            .unwrap()
+            .into_iter()
+            .filter_map(|c| c.image_path)
+            .collect();
+        assert_eq!(left, vec![blocked.to_string_lossy().to_string()]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

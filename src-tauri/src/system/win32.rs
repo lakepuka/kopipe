@@ -234,6 +234,128 @@ pub(crate) fn clipboard_sequence() -> Option<u32> {
     None
 }
 
+/// コピー元アプリが「履歴に残すな」と指定しているか。パスワードマネージャー等が使う
+/// Windows の取り決めで、Win+V の履歴もこれに従う。
+/// 他アプリがクリップボードを開いていて判定できないときは None。
+#[cfg(windows)]
+pub(crate) fn clipboard_opted_out() -> Option<bool> {
+    use windows::core::w;
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+        RegisterClipboardFormatW,
+    };
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+
+    unsafe {
+        // 形式が載っていること自体が「監視ツールは無視せよ」の印。
+        for name in [
+            w!("ExcludeClipboardContentFromMonitorProcessing"),
+            w!("Clipboard Viewer Ignore"),
+        ] {
+            let cf = RegisterClipboardFormatW(name);
+            if cf != 0 && IsClipboardFormatAvailable(cf).is_ok() {
+                return Some(true);
+            }
+        }
+        // こちらは値（DWORD）が 0 のときだけ除外。
+        let cf = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
+        if cf == 0 || IsClipboardFormatAvailable(cf).is_err() {
+            return Some(false);
+        }
+        if OpenClipboard(None).is_err() {
+            return None;
+        }
+        let value = (|| {
+            let hglobal = HGLOBAL(GetClipboardData(cf).ok()?.0);
+            let ptr = GlobalLock(hglobal) as *const u8;
+            if ptr.is_null() {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(ptr, GlobalSize(hglobal)).to_vec();
+            let _ = GlobalUnlock(hglobal);
+            Some(bytes)
+        })();
+        let _ = CloseClipboard();
+        Some(history_disallowed(value.as_deref().unwrap_or_default()))
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn clipboard_opted_out() -> Option<bool> {
+    Some(false)
+}
+
+/// CanIncludeInClipboardHistory の値が「履歴に含めない」か。値が読めない・短すぎるときは、
+/// 秘密を記録してしまうより取りこぼす方がましなので除外側に倒す。（テスト対象）
+#[cfg(windows)]
+fn history_disallowed(value: &[u8]) -> bool {
+    value.get(..4).is_none_or(|b| b == [0u8; 4])
+}
+
+/// ログイン時の自動起動を登録するレジストリキー（HKCU）。
+#[cfg(windows)]
+const RUN_KEY: windows::core::PCWSTR =
+    windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+
+/// Run キーの `name` の値を読む（無ければ None）。
+#[cfg(windows)]
+pub(crate) fn read_run_value(name: &str) -> Option<String> {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+
+    let name = HSTRING::from(name);
+    let mut size = 0u32; // バイト数（終端の null を含む）
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            &name,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&mut size),
+        )
+        .ok()
+        .ok()?;
+        let mut buf = vec![0u16; (size as usize).div_ceil(2)];
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            &name,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+        .ok()
+        .ok()?;
+        buf.truncate((size as usize / 2).saturating_sub(1));
+        String::from_utf16(&buf).ok()
+    }
+}
+
+/// Run キーの `name` に値を書く。
+#[cfg(windows)]
+pub(crate) fn write_run_value(name: &str, value: &str) -> Result<(), String> {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+
+    let wide: Vec<u16> = value.encode_utf16().chain([0]).collect();
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            &HSTRING::from(name),
+            REG_SZ.0,
+            Some(wide.as_ptr().cast()),
+            (wide.len() * 2) as u32,
+        )
+        .ok()
+        .map_err(|e| e.to_string())
+    }
+}
+
 /// ファイル一覧をクリップボードへ CF_HDROP として書き込む（エクスプローラー等が貼り付け可能）。
 #[cfg(windows)]
 pub(crate) fn set_clipboard_files(paths: &[String]) -> Result<(), String> {
@@ -573,5 +695,19 @@ fn trigger() {
     if let Some(app) = HOOK_APP.get() {
         let app2 = app.clone();
         let _ = app.run_on_main_thread(move || crate::system::window::toggle_window(&app2));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::history_disallowed;
+
+    #[test]
+    fn history_flag_zero_or_unreadable_means_disallowed() {
+        assert!(history_disallowed(&0u32.to_le_bytes()));
+        assert!(!history_disallowed(&1u32.to_le_bytes()));
+        // GlobalSize は確保時に切り上げられることがあるので、後ろの余りは見ない。
+        assert!(!history_disallowed(&[1, 0, 0, 0, 0, 0, 0, 0]));
+        assert!(history_disallowed(&[])); // 読めない → 安全側（記録しない）
     }
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -19,6 +19,7 @@ import {
   imageDirPath,
   imageStorageBytes,
   resetAppSettings,
+  setAutostart,
   setImageLimit as setImageLimitCommand,
   setPinned as setPinnedCommand,
   setShortcut as setShortcutCommand,
@@ -180,8 +181,7 @@ export function useSettingsState() {
   async function changeAutoStart(value: boolean) {
     setAutoStart(value);
     try {
-      if (value) await enable();
-      else await disable();
+      await setAutostart(value);
       // OS 側の設定は上書き再インストールで消えることがあるので、希望状態も控えておく
       // （次回起動時に Rust 側が照合して復元する）。
       saveSetting(SETTING_KEYS.autostart, value ? "true" : "false");

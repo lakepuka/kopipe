@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { enable } from "@tauri-apps/plugin-autostart";
 
 import { DEFAULT_LANG, type Lang, useT } from "../i18n";
 import { saveSetting, SETTING_KEYS } from "../lib/prefs";
+import { setAutostart } from "../services/api";
 
 const LANGS: { value: Lang; label: string }[] = [
   { value: "en", label: "English" },
@@ -26,7 +26,7 @@ export function Onboarding({ onFinish }: { onFinish: () => void }) {
   async function finish(enableAutostart: boolean) {
     if (enableAutostart) {
       try {
-        await enable();
+        await setAutostart(true);
       } catch {
         // 自動起動の可否は致命的でないので無視。
       }
