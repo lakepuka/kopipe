@@ -177,7 +177,8 @@ pub(crate) fn setup_clipboard_monitor(app: &AppHandle) {
 
             // パスワードマネージャー等が「履歴に残すな」と印を付けた内容は読まずに捨てる。
             // 読んでいる最中に差し替わることもあるので、各形式を読んだ後・保存する前にも
-            // 確かめ直す（そのときは seen_seq を進めず、次の周回で判定し直す）。
+            // 「いま読んだのが、印を確かめたのと同じ内容か」を確かめ直す（違えば seen_seq を
+            // 進めず、次の周回で読み直す）。
             match super::win32::clipboard_opted_out() {
                 Some(false) => {}
                 Some(true) => {
@@ -186,7 +187,11 @@ pub(crate) fn setup_clipboard_monitor(app: &AppHandle) {
                 }
                 None => continue, // 他アプリが開いていて判定できない → 次の周回で
             }
-            let still_allowed = || super::win32::clipboard_opted_out() == Some(false);
+            let still_allowed = || {
+                // 番号は最後に取る。印を見た後の差し替わりも拾うため。
+                let opted_out = super::win32::clipboard_opted_out();
+                may_record(opted_out, seq, super::win32::clipboard_sequence())
+            };
 
             // まずテキストを試す。読めたらこのラウンドはテキストとして処理。
             if let Ok(text) = app.clipboard().read_text() {
@@ -305,9 +310,26 @@ fn clipboard_changed(seq: Option<u32>, seen: Option<u32>) -> bool {
     seq.is_none() || seq != seen
 }
 
+/// 読み終えた内容を保存してよいか。印だけを見ると「普通 → 秘密（ここを読む）→ 普通」と
+/// 素早く入れ替わったときに秘密を保存してしまうので、読む前から変更番号が動いていない
+/// ことも求める。（テスト対象）
+fn may_record(opted_out: Option<bool>, seq_before: Option<u32>, seq_after: Option<u32>) -> bool {
+    opted_out == Some(false) && seq_before == seq_after
+}
+
 #[cfg(test)]
 mod tests {
-    use super::clipboard_changed;
+    use super::{clipboard_changed, may_record};
+
+    #[test]
+    fn records_only_the_content_that_was_checked() {
+        assert!(may_record(Some(false), Some(5), Some(5)));
+        // 読んでいる間に差し替わった → 今の内容に印が無くても保存しない。
+        assert!(!may_record(Some(false), Some(5), Some(7)));
+        assert!(!may_record(Some(true), Some(5), Some(5)));
+        assert!(!may_record(None, Some(5), Some(5))); // 判定できない
+        assert!(may_record(Some(false), None, None)); // 番号が取れない環境では印だけで判断
+    }
 
     #[test]
     fn reads_only_when_sequence_moved() {
