@@ -37,8 +37,8 @@ fn main() {
         let lower = content.to_lowercase();
         // created_at を 1 秒ずつずらして、新しい順の並びが自然に見えるようにする。
         tx.execute(
-            "INSERT INTO clips (content, content_lower, created_at, bookmark, kind)
-             VALUES (?1, ?2, strftime('%s','now') - ?3, 0, 'text')",
+            "INSERT INTO clips (content, content_lower, created_at, kind)
+             VALUES (?1, ?2, strftime('%s','now') - ?3, 'text')",
             rusqlite::params![content, lower, i],
         )
         .expect("INSERT 失敗");

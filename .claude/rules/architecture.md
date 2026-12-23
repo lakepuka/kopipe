@@ -43,7 +43,7 @@ api.ts  ── invoke("cmd", args) ──▶  #[tauri::command] (src-tauri/src/*
 
 イベントは 3 つだけ。新設する前に、この 3 つで表現できないか考える。
 
-- `clips-changed` — 履歴が変わった（自動記録・削除・ブックマーク・説明/タグ・画像整理）。
+- `clips-changed` — 履歴が変わった（自動記録・削除・説明/タグ・画像整理）。
   `useClips` と `useTags` が購読して現在の検索条件で引き直す。
 - `settings-changed` — 設定が変わった。設定画面・主画面・`I18nProvider` が追従する。
 - `main-shown` — main が隠れた状態から表示された（起動・トレイ・ショートカット・2 回押し）。

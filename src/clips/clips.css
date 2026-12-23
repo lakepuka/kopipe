@@ -27,17 +27,6 @@
 .clip-row:hover {
   background-color: var(--hover);
 }
-/* ブックマークの目印。右上角に青い折り込みリボン（コーナー三角）。 */
-.clip-row.bookmark::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 0;
-  height: 0;
-  border-top: 11px solid var(--bookmark);
-  border-left: 11px solid transparent;
-}
 .clip-body {
   flex: 1;
   min-width: 0;

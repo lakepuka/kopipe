@@ -97,6 +97,9 @@ pub fn open_state(db_path: &Path) -> rusqlite::Result<AppState> {
     )?;
     // 既存データの重複を一度だけ整理する。
     dedupe_clips(&conn)?;
+    // 廃止したブックマークを fav タグへ移す。重複整理が残す行へ印を寄せた後に行うこと。
+    // bookmark 列は残す（列削除は避ける方針。旧版へ戻しても DB を開ける）。
+    crate::tags::migrate_bookmarks(&conn)?;
     // 外部キーが無効なまま消えた行の残骸を掃除し、どこからも参照されないタグを落とす。
     crate::tags::prune_orphans(&conn)?;
     // secure_delete を入れる前に消された行の残骸を一掃する（初回だけ）。
@@ -170,6 +173,36 @@ mod tests {
     fn file_contains(path: &Path, needle: &str) -> bool {
         let bytes = std::fs::read(path).unwrap();
         bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+    }
+
+    /// ブックマーク時代の DB を開くと、重複整理を経ても印が fav タグとして残る。
+    #[test]
+    fn opening_old_db_turns_bookmarks_into_fav_tag() {
+        let path = std::env::temp_dir().join(format!("kopipe_fav_{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            // 最初期の列名（favorite）で、重複の古い方にだけ印がある状態。
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE clips (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL,
+                    content_lower TEXT NOT NULL, created_at INTEGER NOT NULL,
+                    favorite INTEGER NOT NULL DEFAULT 0);
+                 INSERT INTO clips (content, content_lower, created_at, favorite)
+                 VALUES ('a', 'a', 1, 1), ('a', 'a', 2, 0), ('b', 'b', 3, 0);",
+            )
+            .unwrap();
+        }
+        // 2 回開いても結果は同じ（冪等）。
+        for _ in 0..2 {
+            let s = open_state(&path).unwrap();
+            let conn = s.lock().unwrap();
+            let all = crate::clip_search::query_clips(&conn, "", 100, 0, false).unwrap();
+            assert_eq!(all.len(), 2);
+            assert!(all[0].tags.is_empty()); // b
+            assert_eq!(all[1].tags, vec!["fav"]); // a
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 
     /// 消した本文が DB ファイルに残らない（導入前に消した分も、導入後に消した分も）。

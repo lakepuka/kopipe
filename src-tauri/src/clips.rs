@@ -17,7 +17,7 @@ pub fn record_clip(state: &AppState, content: &str) -> Result<bool, String> {
 }
 
 /// テキストの自動保存ヘルパー。同じ内容が既にあれば新規追加せず最新へ繰り上げる
-/// （重複排除・ブックマークは維持）。`html` があればリッチ形式として併せて保存する。
+/// （重複排除・説明とタグは維持）。`html` があればリッチ形式として併せて保存する。
 /// 保存または繰り上げをしたら true。
 pub fn record_text(state: &AppState, content: &str, html: Option<&str>) -> Result<bool, String> {
     if content.trim().is_empty() {
@@ -26,13 +26,13 @@ pub fn record_text(state: &AppState, content: &str, html: Option<&str>) -> Resul
     let conn = state.lock()?;
 
     // 既存の同一内容を消してから入れ直す（新しい id で確実に最上段へ／重複排除）。
-    // 元行のブックマーク・説明・タグは引き継ぐ。
+    // 元行の説明・タグは引き継ぐ。
     let carry = take_existing_meta(&conn, "content = ?1 AND kind = 'text'", content)?;
     let content_lower = content.to_lowercase();
     conn.execute(
-        "INSERT INTO clips (content, content_lower, created_at, bookmark, kind, html)
-         VALUES (?1, ?2, strftime('%s','now'), ?3, 'text', ?4)",
-        rusqlite::params![content, content_lower, carry.bookmark, html],
+        "INSERT INTO clips (content, content_lower, created_at, kind, html)
+         VALUES (?1, ?2, strftime('%s','now'), 'text', ?3)",
+        rusqlite::params![content, content_lower, html],
     )
     .map_err(|e| e.to_string())?;
     restore_meta(&conn, conn.last_insert_rowid(), &carry)?;
@@ -42,7 +42,6 @@ pub fn record_text(state: &AppState, content: &str, html: Option<&str>) -> Resul
 /// 同じ内容を再コピーしたときに、消して入れ直す行から引き継ぐもの。
 #[derive(Default)]
 struct CarryOver {
-    bookmark: i64,
     note: Option<String>,
     tags: Vec<i64>, // tags.id（名前で持つとタグ表記の揺れを増やすので id で持つ）
 }
@@ -55,31 +54,25 @@ fn take_existing_meta(
     where_clause: &str,
     key: &str,
 ) -> Result<CarryOver, String> {
-    let found: Option<(i64, i64, Option<String>)> = conn
+    let found: Option<(i64, Option<String>)> = conn
         .query_row(
-            &format!(
-                "SELECT id, bookmark, note FROM clips WHERE {where_clause} ORDER BY id DESC LIMIT 1"
-            ),
+            &format!("SELECT id, note FROM clips WHERE {where_clause} ORDER BY id DESC LIMIT 1"),
             rusqlite::params![key],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let Some((id, bookmark, note)) = found else {
+    let Some((id, note)) = found else {
         return Ok(CarryOver::default());
     };
     // 削除すると clip_tags は ON DELETE CASCADE で消えるので、先に控える。
     let tags = crate::tags::tag_ids_of(conn, id)?;
     conn.execute("DELETE FROM clips WHERE id = ?1", [id])
         .map_err(|e| e.to_string())?;
-    Ok(CarryOver {
-        bookmark,
-        note,
-        tags,
-    })
+    Ok(CarryOver { note, tags })
 }
 
-/// 入れ直した行へ、引き継いだ説明とタグを戻す（ブックマークは INSERT 時に渡している）。
+/// 入れ直した行へ、引き継いだ説明とタグを戻す。
 fn restore_meta(conn: &Connection, new_id: i64, carry: &CarryOver) -> Result<(), String> {
     if let Some(note) = &carry.note {
         crate::tags::set_note(conn, new_id, note)?;
@@ -97,9 +90,9 @@ pub fn record_files(state: &AppState, content: &str) -> Result<bool, String> {
     let carry = take_existing_meta(&conn, "content = ?1 AND kind = 'files'", content)?;
     let content_lower = content.to_lowercase();
     conn.execute(
-        "INSERT INTO clips (content, content_lower, created_at, bookmark, kind)
-         VALUES (?1, ?2, strftime('%s','now'), ?3, 'files')",
-        rusqlite::params![content, content_lower, carry.bookmark],
+        "INSERT INTO clips (content, content_lower, created_at, kind)
+         VALUES (?1, ?2, strftime('%s','now'), 'files')",
+        rusqlite::params![content, content_lower],
     )
     .map_err(|e| e.to_string())?;
     restore_meta(&conn, conn.last_insert_rowid(), &carry)?;
@@ -120,12 +113,12 @@ pub fn record_image(state: &AppState, image_path: &str, hash: &str) -> Result<bo
         .map_err(|e| e.to_string())?
         .flatten();
     // 同じ画像（hash 一致）の既存行は消して入れ直す（最上段へ／重複排除）。
-    // ブックマーク・説明・タグは引き継ぐ。
+    // 説明・タグは引き継ぐ。
     let carry = take_existing_meta(&conn, "hash = ?1 AND kind = 'image'", hash)?;
     conn.execute(
-        "INSERT INTO clips (content, content_lower, created_at, bookmark, kind, image_path, hash)
-         VALUES ('', '', strftime('%s','now'), ?3, 'image', ?1, ?2)",
-        rusqlite::params![image_path, hash, carry.bookmark],
+        "INSERT INTO clips (content, content_lower, created_at, kind, image_path, hash)
+         VALUES ('', '', strftime('%s','now'), 'image', ?1, ?2)",
+        rusqlite::params![image_path, hash],
     )
     .map_err(|e| e.to_string())?;
     restore_meta(&conn, conn.last_insert_rowid(), &carry)?;
@@ -173,13 +166,12 @@ pub fn search_clips(
     query: String,
     limit: i64,
     offset: i64,
-    bookmarks_only: bool,
     use_regex: bool,
     state: State<'_, AppState>,
 ) -> Result<Vec<Clip>, String> {
     // コマンドは「ロックを取って純関数を呼ぶ」だけに薄く保つ（テストしやすさのため）。
     let conn = state.lock()?;
-    crate::clip_search::query_clips(&conn, &query, limit, offset, bookmarks_only, use_regex)
+    crate::clip_search::query_clips(&conn, &query, limit, offset, use_regex)
 }
 
 /// 指定 id の履歴を削除する。画像行なら PNG ファイルも消す。
@@ -262,29 +254,6 @@ fn clear_clips_inner(conn: &Connection, kind: &str) -> Result<(), String> {
     error.map_or(Ok(()), Err)
 }
 
-/// 指定 id のブックマークフラグを反転し、反転後の状態を返す。
-#[tauri::command]
-pub fn toggle_bookmark(id: i64, state: State<AppState>) -> Result<bool, String> {
-    let conn = state.lock()?;
-
-    let changed = conn
-        .execute(
-            "UPDATE clips SET bookmark = 1 - bookmark WHERE id = ?1",
-            [id],
-        )
-        .map_err(|e| e.to_string())?;
-    if changed == 0 {
-        return Err(format!("clip {id} not found"));
-    }
-
-    let bookmarked: i64 = conn
-        .query_row("SELECT bookmark FROM clips WHERE id = ?1", [id], |row| {
-            row.get(0)
-        })
-        .map_err(|e| e.to_string())?;
-    Ok(bookmarked != 0)
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -309,7 +278,7 @@ mod tests {
         assert!(record_clip(&s, "hello").unwrap());
 
         let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
+        let all = query_clips(&conn, "", 100, 0, false).unwrap();
         assert_eq!(all.len(), 2); // hello は 1 件だけ（重複しない）
         assert_eq!(all[0].content, "hello"); // 繰り上がって先頭
     }
@@ -320,37 +289,15 @@ mod tests {
         record_text(&s, "Tokyo", Some("<b>Tokyo</b>")).unwrap();
         {
             let conn = s.lock().unwrap();
-            let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
+            let all = query_clips(&conn, "", 100, 0, false).unwrap();
             assert_eq!(all[0].html.as_deref(), Some("<b>Tokyo</b>"));
         }
         // 同じプレーン内容を別の HTML で再コピー → 1 件のまま、HTML は最新で上書き。
         record_text(&s, "Tokyo", Some("<i>Tokyo</i>")).unwrap();
         let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
+        let all = query_clips(&conn, "", 100, 0, false).unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].html.as_deref(), Some("<i>Tokyo</i>"));
-    }
-
-    #[test]
-    fn record_clip_dedupe_keeps_bookmark() {
-        let s = mem();
-        record_clip(&s, "keep me").unwrap();
-        {
-            let conn = s.lock().unwrap();
-            conn.execute(
-                "UPDATE clips SET bookmark = 1 WHERE content = 'keep me'",
-                [],
-            )
-            .unwrap();
-        }
-        record_clip(&s, "other").unwrap();
-        record_clip(&s, "keep me").unwrap(); // 再コピー → 繰り上げ（ブックマーク維持）
-
-        let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
-        assert_eq!(all.len(), 2);
-        assert_eq!(all[0].content, "keep me");
-        assert!(all[0].bookmark); // ブックマークは保たれる
     }
 
     #[test]
@@ -373,10 +320,15 @@ mod tests {
             dedupe_clips(&conn).unwrap();
         }
         let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
-        assert_eq!(all.len(), 2); // a, b 各 1 件
-        let a = all.iter().find(|c| c.content == "a").unwrap();
-        assert!(a.bookmark); // ブックマークが残す行へ引き継がれる
+        let left: Vec<(String, i64)> = conn
+            .prepare("SELECT content, bookmark FROM clips ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        // a, b 各 1 件。ブックマークは残す行へ引き継がれる（この後 fav タグへ移行される）。
+        assert_eq!(left, vec![("b".to_string(), 0), ("a".to_string(), 1)]);
     }
 
     #[test]
@@ -485,14 +437,9 @@ mod tests {
         let conn = s.lock().unwrap();
 
         // "hello" は大文字小文字無視で 2 件ヒット。
-        assert_eq!(
-            query_clips(&conn, "hello", 100, 0, false, false)
-                .unwrap()
-                .len(),
-            2
-        );
+        assert_eq!(query_clips(&conn, "hello", 100, 0, false).unwrap().len(), 2);
         // "hello world" は AND で 1 件のみ。
-        let r = query_clips(&conn, "hello world", 100, 0, false, false).unwrap();
+        let r = query_clips(&conn, "hello world", 100, 0, false).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].content, "Hello World");
     }
@@ -513,19 +460,12 @@ mod tests {
 
         // 本文に無い語でも、説明とタグ名で引ける。
         assert_eq!(
-            query_clips(&conn, "ひな形", 100, 0, false, false)
-                .unwrap()
-                .len(),
+            query_clips(&conn, "ひな形", 100, 0, false).unwrap().len(),
             1
         );
-        assert_eq!(
-            query_clips(&conn, "仕事", 100, 0, false, false)
-                .unwrap()
-                .len(),
-            1
-        );
+        assert_eq!(query_clips(&conn, "仕事", 100, 0, false).unwrap().len(), 1);
         // 付いているタグは結果にも入る。
-        let r = query_clips(&conn, "AAA", 100, 0, false, false).unwrap();
+        let r = query_clips(&conn, "AAA", 100, 0, false).unwrap();
         assert_eq!(r[0].tags, vec!["仕事"]);
         assert_eq!(r[0].note.as_deref(), Some("請求書のひな形"));
     }
@@ -546,23 +486,21 @@ mod tests {
 
         // 1 つなら「仕事」が付いた 2 件。
         assert_eq!(
-            query_clips(&conn, "tag:仕事", 100, 0, false, false)
-                .unwrap()
-                .len(),
+            query_clips(&conn, "tag:仕事", 100, 0, false).unwrap().len(),
             2
         );
         // カンマ区切りは AND（絞り込み）なので 1 件。
-        let r = query_clips(&conn, "tag:仕事,SQL", 100, 0, false, false).unwrap();
+        let r = query_clips(&conn, "tag:仕事,SQL", 100, 0, false).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].content, "one");
         // 本文の語と併用できる。
         assert!(
-            query_clips(&conn, "two tag:仕事", 100, 0, false, false)
+            query_clips(&conn, "two tag:仕事", 100, 0, false)
                 .unwrap()
                 .len()
                 == 1
         );
-        assert!(query_clips(&conn, "two tag:SQL", 100, 0, false, false)
+        assert!(query_clips(&conn, "two tag:SQL", 100, 0, false)
             .unwrap()
             .is_empty());
     }
@@ -584,16 +522,11 @@ mod tests {
         crate::tags::set_note(&conn, id, "四月分").unwrap();
 
         // 正規表現とタグ絞り込みの併用。
-        let r = query_clips(&conn, r"tag:経理 order-\d+", 100, 0, false, true).unwrap();
+        let r = query_clips(&conn, r"tag:経理 order-\d+", 100, 0, true).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].content, "order-123");
         // 説明も正規表現の対象。
-        assert_eq!(
-            query_clips(&conn, "四.分", 100, 0, false, true)
-                .unwrap()
-                .len(),
-            1
-        );
+        assert_eq!(query_clips(&conn, "四.分", 100, 0, true).unwrap().len(), 1);
     }
 
     #[test]
@@ -615,7 +548,7 @@ mod tests {
         record_clip(&s, "keep me").unwrap();
 
         let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
+        let all = query_clips(&conn, "", 100, 0, false).unwrap();
         assert_eq!(all[0].content, "keep me");
         assert_eq!(all[0].note.as_deref(), Some("大事なメモ"));
         assert_eq!(all[0].tags, vec!["仕事"]);
@@ -629,7 +562,7 @@ mod tests {
         record_clip(&s, "a").unwrap();
         record_clip(&s, "b").unwrap();
         let conn = s.lock().unwrap();
-        let r = query_clips(&conn, "  ", 100, 0, false, false).unwrap();
+        let r = query_clips(&conn, "  ", 100, 0, false).unwrap();
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].content, "b"); // 新しい順
     }
@@ -641,12 +574,7 @@ mod tests {
             record_clip(&s, &format!("item{i}")).unwrap();
         }
         let conn = s.lock().unwrap();
-        assert_eq!(
-            query_clips(&conn, "item", 3, 0, false, false)
-                .unwrap()
-                .len(),
-            3
-        );
+        assert_eq!(query_clips(&conn, "item", 3, 0, false).unwrap().len(), 3);
     }
 
     #[test]
@@ -657,9 +585,9 @@ mod tests {
         }
         let conn = s.lock().unwrap();
         // 新しい順は item4,3,2,1,0。2 件ずつページング。
-        let p0 = query_clips(&conn, "item", 2, 0, false, false).unwrap();
-        let p1 = query_clips(&conn, "item", 2, 2, false, false).unwrap();
-        let p2 = query_clips(&conn, "item", 2, 4, false, false).unwrap();
+        let p0 = query_clips(&conn, "item", 2, 0, false).unwrap();
+        let p1 = query_clips(&conn, "item", 2, 2, false).unwrap();
+        let p2 = query_clips(&conn, "item", 2, 4, false).unwrap();
         assert_eq!(
             p0.iter().map(|c| c.content.clone()).collect::<Vec<_>>(),
             ["item4", "item3"]
@@ -681,36 +609,12 @@ mod tests {
         record_clip(&s, "order-abc").unwrap();
         let conn = s.lock().unwrap();
 
-        let r = query_clips(&conn, r"\d{3}", 100, 0, false, true).unwrap();
+        let r = query_clips(&conn, r"\d{3}", 100, 0, true).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].content, "order-123");
 
         // 不正な正規表現は Err。
-        assert!(query_clips(&conn, "(", 100, 0, false, true).is_err());
-    }
-
-    #[test]
-    fn bookmarks_filter_only_returns_bookmarks() {
-        let s = mem();
-        record_clip(&s, "mark me").unwrap();
-        record_clip(&s, "not marked").unwrap();
-        {
-            let conn = s.lock().unwrap();
-            conn.execute(
-                "UPDATE clips SET bookmark = 1 WHERE content = 'mark me'",
-                [],
-            )
-            .unwrap();
-        } // ロックを解放してから次の lock を取る
-
-        let conn = s.lock().unwrap();
-        assert_eq!(
-            query_clips(&conn, "", 100, 0, false, false).unwrap().len(),
-            2
-        );
-        let marked = query_clips(&conn, "", 100, 0, true, false).unwrap();
-        assert_eq!(marked.len(), 1);
-        assert_eq!(marked[0].content, "mark me");
+        assert!(query_clips(&conn, "(", 100, 0, true).is_err());
     }
 
     #[test]
@@ -719,7 +623,7 @@ mod tests {
         record_clip(&s, "hello").unwrap();
         record_image(&s, "C:/x/abc.png", "abc").unwrap();
         let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
+        let all = query_clips(&conn, "", 100, 0, false).unwrap();
         assert_eq!(all.len(), 2);
         // 新しい順なので先頭が画像。
         assert_eq!(all[0].kind, "image");
@@ -761,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn enforce_image_limit_removes_oldest_non_bookmarks() {
+    fn enforce_image_limit_removes_oldest_first() {
         let s = mem();
         let dir = std::env::temp_dir().join("kopipe_test_limit_a");
         std::fs::create_dir_all(&dir).unwrap();
@@ -786,21 +690,28 @@ mod tests {
     }
 
     #[test]
-    fn enforce_image_limit_keeps_bookmarks() {
+    fn enforce_image_limit_keeps_fav_tagged() {
         let s = mem();
         let dir = std::env::temp_dir().join("kopipe_test_limit_b");
         std::fs::create_dir_all(&dir).unwrap();
-        let p1 = make_image(&s, &dir, "bookmarked.png", 100); // 最古
+        let p1 = make_image(&s, &dir, "fav.png", 100); // 最古
         let p2 = make_image(&s, &dir, "x.png", 100);
-        // 最古をブックマークにする。
-        s.lock()
-            .unwrap()
-            .execute("UPDATE clips SET bookmark = 1 WHERE image_path = ?1", [&p1])
-            .unwrap();
+        // 最古に fav、もう一方に別のタグを付ける（保護されるのは fav だけ）。
+        {
+            let conn = s.lock().unwrap();
+            for (path, tag) in [(&p1, "fav"), (&p2, "仕事")] {
+                let id: i64 = conn
+                    .query_row("SELECT id FROM clips WHERE image_path = ?1", [path], |r| {
+                        r.get(0)
+                    })
+                    .unwrap();
+                crate::tags::set_tags(&conn, id, &[tag.into()]).unwrap();
+            }
+        }
 
-        // 上限 50（合計 200）。ブックマークは消さないので、非ブックマークの p2 だけ削除。
+        // 上限 50（合計 200）。fav は消さないので、p2 だけ削除。
         enforce_image_limit(&s, 50).unwrap();
-        assert!(std::path::Path::new(&p1).exists()); // ブックマークは残る
+        assert!(std::path::Path::new(&p1).exists()); // fav は残る
         assert!(!std::path::Path::new(&p2).exists());
     }
 
@@ -876,7 +787,7 @@ mod tests {
         assert!(delete_clip_inner(&conn, id).is_err());
         assert!(clear_clips_inner(&conn, "image").is_err());
         assert!(!Path::new(&ok).exists()); // 消せるものは消えている
-        let left: Vec<String> = query_clips(&conn, "", 100, 0, false, false)
+        let left: Vec<String> = query_clips(&conn, "", 100, 0, false)
             .unwrap()
             .into_iter()
             .filter_map(|c| c.image_path)

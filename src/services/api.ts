@@ -11,7 +11,6 @@ export type Clip = {
   id: number;
   content: string;
   created_at: number; // Unix 秒
-  bookmark: boolean;
   kind: "text" | "image" | "files";
   image_path: string | null;
   html: string | null; // リッチ形式があれば HTML 断片
@@ -22,15 +21,13 @@ export type Clip = {
 // 注: Rust の snake_case 引数は JS では camelCase で渡す（Tauri が自動変換）。
 export function searchClips(
   query: string,
-  bookmarksOnly: boolean,
   useRegex: boolean,
   limit = 100,
   offset = 0,
 ): Promise<Clip[]> {
-  return invoke<Clip[]>("search_clips", { query, limit, offset, bookmarksOnly, useRegex });
+  return invoke<Clip[]>("search_clips", { query, limit, offset, useRegex });
 }
 
-export const toggleBookmark = (id: number) => invoke("toggle_bookmark", { id });
 export const deleteClip = (id: number) => invoke("delete_clip", { id });
 // 原寸（プレビュー用）。一覧のサムネイルには使わない（大きな画像だと数十 MB になる）。
 export const imageDataUrl = (id: number) => invoke<string>("image_data_url", { id });

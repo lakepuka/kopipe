@@ -15,7 +15,6 @@ const textClip: Clip = {
   id: 1,
   content: "hello",
   created_at: 0,
-  bookmark: false,
   kind: "text",
   image_path: null,
   html: null,
@@ -26,7 +25,6 @@ const imageClip: Clip = {
   id: 2,
   content: "",
   created_at: 0,
-  bookmark: true,
   kind: "image",
   image_path: "a.png",
   html: null,
@@ -74,12 +72,10 @@ describe("ClipRow", () => {
   });
 
   it("説明とタグを右側に表示する（説明は tooltip で欄名が分かる）", () => {
-    render(
-      <ClipRow {...base} clip={{ ...textClip, note: "ブックマーク抽出", tags: ["仕事", "SQL"] }} />,
-    );
+    render(<ClipRow {...base} clip={{ ...textClip, note: "請求の抽出", tags: ["仕事", "SQL"] }} />);
     expect(screen.getByText("仕事")).toBeTruthy();
     expect(screen.getByText("SQL")).toBeTruthy();
-    expect(screen.getByTitle("Note: ブックマーク抽出")).toBeTruthy();
+    expect(screen.getByTitle("Note: 請求の抽出")).toBeTruthy();
   });
 
   it("タグが 3 つ以上なら 2 つ＋残り件数にまとめる", () => {

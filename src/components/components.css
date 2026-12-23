@@ -64,7 +64,7 @@
 .search::placeholder {
   color: color-mix(in srgb, var(--fg) 38%, transparent);
 }
-/* 入力欄の中に収める小さめトグル（正規表現・ブックマーク）。 */
+/* 入力欄の中に収める小さめトグル（正規表現・タグ）。 */
 .affix-btn {
   flex-shrink: 0;
   border: none;
@@ -87,10 +87,6 @@
 .affix-btn.toggled {
   color: var(--accent);
   background-color: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.affix-btn.bookmark.toggled {
-  color: var(--bookmark);
-  background-color: color-mix(in srgb, var(--bookmark) 16%, transparent);
 }
 
 /* カスタムタイトルバー（設定ウィンドウ用）。 */

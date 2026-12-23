@@ -44,7 +44,6 @@ const text: Clip = {
   id: 1,
   content: "x",
   created_at: 0,
-  bookmark: false,
   kind: "text",
   image_path: null,
   html: null,
@@ -57,12 +56,11 @@ const htmlClip: Clip = { ...text, id: 4, html: "<b>x</b>" };
 
 describe("api", () => {
   it("searchClips は camelCase 引数で search_clips を呼ぶ", () => {
-    searchClips("foo bar", true, false);
+    searchClips("foo bar", false);
     expect(mockInvoke).toHaveBeenCalledWith("search_clips", {
       query: "foo bar",
       limit: 100,
       offset: 0,
-      bookmarksOnly: true,
       useRegex: false,
     });
   });

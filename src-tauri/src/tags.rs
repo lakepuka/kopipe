@@ -14,6 +14,10 @@ use crate::db::AppState;
 /// タグ名の最大長。長すぎる名前は行の右側と絞り込みバーの見た目を壊すので切り詰める。
 const MAX_TAG_LEN: usize = 32;
 
+/// 廃止したブックマークの移行先タグ。画像の容量制限による自動削除から保護する印も兼ねる
+/// （ブックマークが持っていた役割を引き継ぐ）。
+pub(crate) const FAV_TAG: &str = "fav";
+
 /// 入力文字列をタグ名の並びへ正規化する。空白・カンマで分割し、空を捨て、
 /// 長すぎるものを切り詰め、大小文字を無視して重複を除く（先に現れた表記を残す）。
 pub(crate) fn normalize_tags(input: &[String]) -> Vec<String> {
@@ -72,6 +76,28 @@ pub(crate) fn set_tags(conn: &Connection, id: i64, names: &[String]) -> Result<(
     }
     prune_orphans(conn).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// 旧ブックマークを fav タグへ移す（起動時に冪等に走る）。
+/// 移した行は bookmark を 0 に戻す。戻さないと、ユーザーが後で fav を外しても
+/// 次の起動でまた付いてしまう。途中で落ちて印だけ失わないよう、まとめて確定する。
+pub(crate) fn migrate_bookmarks(conn: &Connection) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    let marked: i64 = tx.query_row("SELECT COUNT(*) FROM clips WHERE bookmark <> 0", [], |r| {
+        r.get(0)
+    })?;
+    if marked == 0 {
+        return Ok(());
+    }
+    tx.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", [FAV_TAG])?;
+    tx.execute(
+        "INSERT OR IGNORE INTO clip_tags (clip_id, tag_id)
+         SELECT c.id, t.id FROM clips c JOIN tags t ON t.name = ?1
+         WHERE c.bookmark <> 0",
+        [FAV_TAG],
+    )?;
+    tx.execute("UPDATE clips SET bookmark = 0 WHERE bookmark <> 0", [])?;
+    tx.commit()
 }
 
 /// 指定 id 群のタグをそのまま付け直す（同じ内容を再コピーしたときの引き継ぎ用）。
@@ -294,6 +320,32 @@ mod tests {
         set_tags(&conn, a, &[]).unwrap();
         // b がまだ使っているので残る。
         assert_eq!(all_tags(&conn).unwrap(), vec!["共有"]);
+    }
+
+    #[test]
+    fn migrate_bookmarks_moves_to_fav_tag_once() {
+        let s = mem();
+        for c in ["marked", "tagged", "plain"] {
+            record_clip(&s, c).unwrap();
+        }
+        let conn = s.lock().unwrap();
+        let (marked, tagged) = (id_of(&conn, "marked"), id_of(&conn, "tagged"));
+        // 既に大小違いの「Fav」を使っている場合も、同じタグへ合流し、他のタグは残る。
+        set_tags(&conn, tagged, &["Fav".into(), "仕事".into()]).unwrap();
+        conn.execute("UPDATE clips SET bookmark = 1 WHERE content <> 'plain'", [])
+            .unwrap();
+
+        migrate_bookmarks(&conn).unwrap();
+        let ids = [marked, tagged, id_of(&conn, "plain")];
+        let map = tags_for_clips(&conn, &ids).unwrap();
+        assert_eq!(map[&marked], vec!["Fav"]);
+        assert_eq!(map[&tagged], vec!["Fav", "仕事"]);
+        assert!(!map.contains_key(&ids[2]));
+
+        // 外した fav は、次の起動の移行で復活しない。
+        set_tags(&conn, marked, &[]).unwrap();
+        migrate_bookmarks(&conn).unwrap();
+        assert!(tag_ids_of(&conn, marked).unwrap().is_empty());
     }
 
     #[test]

@@ -25,8 +25,10 @@ kopipe（コピペ）は、**おしゃれでサクサク動く** Windows のク�
 - **Private by design**: history lives only on your machine — nothing is uploaded
 - Automatic clipboard history: text, files/folders (`CF_HDROP`), images (PNG)
 - Rich text: keeps HTML so links/formatting survive a paste; view Plain / HTML / Web
-- Bookmark items, regex / keyword search, deduplicated history
-- Add a note and tags to any item; search matches them too (`tag:work,sql` to filter)
+- Regex / keyword search, deduplicated history
+- Add a note and tags to any item; search matches them too (`tag:work,sql` to filter).
+  Images tagged `fav` are never auto‑deleted by the image size limit; bookmarks from
+  earlier versions become the `fav` tag
 - Summon with a double‑tap of Ctrl (or Shift, or a custom shortcut)
 - Themes, English / 日本語, optional launch at PC login (runs in the tray)
 
@@ -68,7 +70,7 @@ for v0.1.0).
 - **Ctrl × 2**: show / hide the window (configurable in Settings)
 - **Click a row**: paste it into the app you were just using
 - **Right‑click a row** (or the ⋮ button): view, copy, paste as plain text,
-  bookmark, delete
+  edit note / tags, delete
 - **Tray icon**: show window, open settings, quit
 - **Launching kopipe again** (shortcut, Start menu): brings the window up
   instead of starting a second copy. Only the login auto‑start stays quietly in
