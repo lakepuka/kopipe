@@ -56,11 +56,12 @@ const htmlClip: Clip = { ...text, id: 4, html: "<b>x</b>" };
 
 describe("api", () => {
   it("searchClips は camelCase 引数で search_clips を呼ぶ", () => {
-    searchClips("foo bar", false);
+    searchClips("foo bar", true, false);
     expect(mockInvoke).toHaveBeenCalledWith("search_clips", {
       query: "foo bar",
       limit: 100,
       offset: 0,
+      imagesOnly: true,
       useRegex: false,
     });
   });

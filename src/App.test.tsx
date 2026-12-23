@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 // Tauri / プラグインの API はネイティブ依存なのでモックする。これは E2E ではなく
 // 「主画面 UI がクラッシュせず描画される」ことを確かめるスモークテスト。
@@ -25,6 +25,7 @@ vi.mock("@tauri-apps/plugin-autostart", () => ({
   isEnabled: vi.fn(() => Promise.resolve(false)),
 }));
 
+import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
 
 beforeEach(() => {
@@ -47,5 +48,19 @@ describe("App (smoke)", () => {
   it("クラッシュせず主画面（上部バー）が描画される", () => {
     render(<App />);
     expect(screen.getByText("kopipe")).toBeTruthy();
+  });
+
+  it("画像アイコンで画像だけの検索に切り替わり、もう一度押すと戻る", async () => {
+    render(<App />);
+    const lastSearch = () =>
+      vi
+        .mocked(invoke)
+        .mock.calls.filter(([cmd]) => cmd === "search_clips")
+        .pop()?.[1];
+
+    fireEvent.click(screen.getByRole("button", { name: "Show images only" }));
+    await waitFor(() => expect(lastSearch()).toMatchObject({ imagesOnly: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Showing images only" }));
+    await waitFor(() => expect(lastSearch()).toMatchObject({ imagesOnly: false }));
   });
 });

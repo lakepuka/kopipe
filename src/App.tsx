@@ -155,11 +155,12 @@ function App() {
     const unlisten = listen("main-shown", () => {
       if (!resetOnShow.current) return;
       search.setQuery(""); // tag: の絞り込みも検索文字列に入っているのでこれで消える
+      search.setImagesOnly(false);
     });
     return () => {
       unlisten.then((f) => f());
     };
-  }, [search.setQuery]);
+  }, [search.setQuery, search.setImagesOnly]);
 
   // 初回起動時のみ：オンボーディング（言語→ようこそ→自動起動）を表示する。
   useEffect(() => {
@@ -263,6 +264,8 @@ function App() {
         onQueryChange={search.setQuery}
         useRegex={search.useRegex}
         onToggleRegex={() => search.setUseRegex((v) => !v)}
+        imagesOnly={search.imagesOnly}
+        onToggleImages={() => search.setImagesOnly((v) => !v)}
         allTags={tags.tags}
         activeTags={parseTagQuery(search.query).tags}
         onToggleTag={(name) => search.setQuery(toggleTagInQuery(search.query, name))}
