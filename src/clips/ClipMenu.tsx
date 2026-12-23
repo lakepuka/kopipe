@@ -1,25 +1,30 @@
 import type { Clip } from "../services/api";
 import { useT } from "../i18n";
+import { TagSubmenu } from "./TagSubmenu";
 
 // カーソル位置に出すコンテキストメニュー。画面外にはみ出さないよう簡易クランプする。
 export function ClipMenu({
   clip,
+  allTags,
   x,
   y,
   onView,
   onCopy,
   onPastePlain,
   onEditMeta,
+  onSetTags,
   onDelete,
   onClose,
 }: {
   clip: Clip;
+  allTags: string[];
   x: number;
   y: number;
   onView: () => void;
   onCopy: () => void;
   onPastePlain: () => void;
-  onEditMeta: () => void;
+  onEditMeta: (focus: "note" | "tags") => void;
+  onSetTags: (tags: string[]) => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
@@ -72,9 +77,15 @@ export function ClipMenu({
         {/* 区切りで「中身を扱う操作」「メタ情報」「行そのもの」に分ける。
             項目が増えても読み取りが重くならないように。 */}
         <div className="menu-sep" />
-        <button type="button" onClick={onEditMeta}>
+        <button type="button" onClick={() => onEditMeta("note")}>
           {t("edit_note_tags")}
         </button>
+        <TagSubmenu
+          tags={clip.tags}
+          allTags={allTags}
+          onChange={onSetTags}
+          onNew={() => onEditMeta("tags")}
+        />
         <div className="menu-sep" />
         <button type="button" onClick={onDelete} style={{ color: "tomato" }}>
           {t("delete")}

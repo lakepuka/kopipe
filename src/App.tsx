@@ -29,6 +29,7 @@ import {
   pasteClip,
   pasteText,
   revealPath,
+  setClipTags,
 } from "./services/api";
 
 type MenuState = { clip: Clip; x: number; y: number };
@@ -211,6 +212,20 @@ function App() {
     }
   }
 
+  // メニューのタグ切り替え。メニューは開いたままなので、手元の clip も更新して表示を合わせる
+  // （古い clip のまま編集パネルへ進むと、いま付けたタグを上書きで消してしまう）。
+  async function handleSetTags(c: Clip, next: string[]) {
+    const show = (list: string[]) =>
+      setMenu((m) => (m?.clip.id === c.id ? { ...m, clip: { ...m.clip, tags: list } } : m));
+    show(next);
+    try {
+      await setClipTags(c.id, next); // 一覧とタグバーは clips-changed で追従する
+    } catch (e) {
+      show(c.tags);
+      search.setError(String(e));
+    }
+  }
+
   async function handleDelete(id: number) {
     try {
       await deleteClip(id);
@@ -300,6 +315,7 @@ function App() {
       {menu && (
         <ClipMenu
           clip={menu.clip}
+          allTags={tags.tags}
           x={menu.x}
           y={menu.y}
           onView={() => {
@@ -308,11 +324,12 @@ function App() {
           }}
           onCopy={() => handleCopy(menu.clip)}
           onPastePlain={() => handlePastePlain(menu.clip)}
-          onEditMeta={() => {
+          onEditMeta={(focus) => {
             // メニューを閉じ、同じ位置に説明 / タグの編集パネルを開く。
-            setMeta({ clip: menu.clip, x: menu.x, y: menu.y, focus: "note" });
+            setMeta({ clip: menu.clip, x: menu.x, y: menu.y, focus });
             setMenu(null);
           }}
+          onSetTags={(next) => handleSetTags(menu.clip, next)}
           onDelete={() => handleDelete(menu.clip.id)}
           onClose={() => setMenu(null)}
         />
