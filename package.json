@@ -23,6 +23,7 @@
     "tauri": "tauri",
     "test": "vitest run",
     "test:watch": "vitest",
+    "screenshots": "node scripts/screenshots/capture.mjs",
     "seed": "cargo run --manifest-path src-tauri/Cargo.toml --bin seed --",
     "verify": "pnpm format:check && pnpm lint && pnpm check && pnpm test"
   },

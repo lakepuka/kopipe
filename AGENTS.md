@@ -42,6 +42,7 @@ pnpm verify         # format:check + lint + tsc + vitest（フロントの必須
 pnpm test           # vitest のみ
 pnpm run seed 1000  # 開発用のダミー履歴を投入（ローカル DB に直接書く）
 pnpm tauri build    # インストーラ生成 → src-tauri/target/release/bundle/nsis/
+pnpm screenshots    # assets/screenshots/ を撮り直す（アプリは起動しない。例は架空データのみ）
 ```
 
 Rust 側:
