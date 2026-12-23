@@ -106,6 +106,68 @@
   background-color: color-mix(in srgb, var(--fg) 12%, transparent);
 }
 
+/* タグのサブメニュー。親項目の横に開く。 */
+.submenu {
+  position: relative;
+}
+.context-menu .submenu-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.submenu-trigger svg {
+  flex-shrink: 0;
+  opacity: 0.5;
+}
+/* 一覧側へ移動しても、どこから開いたかが分かるよう親項目の色を残す。 */
+.context-menu .submenu-trigger.open {
+  background-color: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.tag-flyout {
+  position: absolute;
+  width: max-content;
+  min-width: 132px;
+  max-width: 200px;
+}
+/* タグが多くても「新しいタグ」は常に見えるよう、一覧だけをスクロールさせる。 */
+.tag-flyout-list {
+  max-height: min(264px, calc(100vh - 80px));
+  overflow-y: auto;
+}
+.context-menu .tag-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 9px;
+  color: color-mix(in srgb, var(--fg) 72%, transparent);
+  transition: color 0.12s;
+}
+.tag-toggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-toggle svg {
+  flex-shrink: 0;
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 0.12s,
+    transform 0.12s;
+}
+.context-menu .tag-toggle.on {
+  color: var(--accent);
+}
+.tag-toggle.on svg {
+  opacity: 1;
+  transform: none;
+}
+.context-menu .tag-new {
+  padding: 6px 12px 6px 29px;
+  color: color-mix(in srgb, var(--fg) 55%, transparent);
+}
+
 /* テキスト/HTML ソースのビューワーモーダル。 */
 .source-modal {
   display: flex;

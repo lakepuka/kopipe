@@ -29,12 +29,14 @@ const imageClip: Clip = {
 
 const noop = () => {};
 const base = {
+  allTags: [],
   x: 10,
   y: 10,
   onView: noop,
   onCopy: noop,
   onPastePlain: noop,
   onEditMeta: noop,
+  onSetTags: noop,
   onDelete: noop,
   onClose: noop,
 };

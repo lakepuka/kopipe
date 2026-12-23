@@ -70,7 +70,7 @@ for v0.1.0).
 - **Ctrl × 2**: show / hide the window (configurable in Settings)
 - **Click a row**: paste it into the app you were just using
 - **Right‑click a row** (or the ⋮ button): view, copy, paste as plain text,
-  edit note / tags, delete
+  edit note / tags, toggle tags, delete
 - **Tray icon**: show window, open settings, quit
 - **Launching kopipe again** (shortcut, Start menu): brings the window up
   instead of starting a second copy. Only the login auto‑start stays quietly in
