@@ -27,8 +27,8 @@ kopipe（コピペ）は、**おしゃれでサクサク動く** Windows のク�
 - Rich text: keeps HTML so links/formatting survive a paste; view Plain / HTML / Web
 - Regex / keyword search, images‑only filter, deduplicated history
 - Add a note and tags to any item; search matches them too (`tag:work,sql` to filter).
-  Images tagged `fav` are never auto‑deleted by the image size limit; bookmarks from
-  earlier versions become the `fav` tag
+  Tagged images are never auto‑deleted by the image size limit; bookmarks from earlier
+  versions become the `fav` tag
 - Summon with a double‑tap of Ctrl (or Shift, or a custom shortcut)
 - Themes, English / 日本語, optional launch at PC login (runs in the tray)
 

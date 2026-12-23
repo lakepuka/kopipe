@@ -242,7 +242,7 @@ pub fn image_limit_mb(state: &AppState) -> u64 {
         .unwrap_or(DEFAULT_IMAGE_LIMIT_MB)
 }
 
-/// 画像の合計サイズが limit_bytes を超えていたら、古い順に（fav タグ付きは除く）
+/// 画像の合計サイズが limit_bytes を超えていたら、古い順に（タグ付きは除く）
 /// 自動削除して上限以下に収める。削除した合計バイト数を返す。
 pub fn enforce_image_limit(state: &AppState, limit_bytes: u64) -> Result<u64, String> {
     let conn = state.lock()?;
@@ -266,21 +266,18 @@ pub fn enforce_image_limit(state: &AppState, limit_bytes: u64) -> Result<u64, St
         return Ok(0);
     }
 
-    // fav タグの無い画像を古い順に削除候補として取得。
+    // タグの無い画像を古い順に削除候補として取得。
     let candidates: Vec<(i64, String)> = {
         let mut stmt = conn
             .prepare(
                 "SELECT id, image_path FROM clips
                  WHERE kind = 'image' AND image_path IS NOT NULL
-                   AND NOT EXISTS (SELECT 1 FROM clip_tags ct JOIN tags t ON t.id = ct.tag_id
-                                   WHERE ct.clip_id = clips.id AND t.name = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM clip_tags ct WHERE ct.clip_id = clips.id)
                  ORDER BY created_at ASC, id ASC",
             )
             .map_err(|e| e.to_string())?;
         let rows: Vec<(i64, String)> = stmt
-            .query_map([crate::tags::FAV_TAG], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-            })
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| e.to_string())?
             .filter_map(|r| r.ok())
             .collect();
