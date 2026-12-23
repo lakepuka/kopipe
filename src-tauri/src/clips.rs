@@ -744,28 +744,26 @@ mod tests {
     }
 
     #[test]
-    fn enforce_image_limit_keeps_fav_tagged() {
+    fn enforce_image_limit_keeps_tagged() {
         let s = mem();
         let dir = std::env::temp_dir().join("kopipe_test_limit_b");
         std::fs::create_dir_all(&dir).unwrap();
-        let p1 = make_image(&s, &dir, "fav.png", 100); // 最古
+        let p1 = make_image(&s, &dir, "tagged.png", 100); // 最古
         let p2 = make_image(&s, &dir, "x.png", 100);
-        // 最古に fav、もう一方に別のタグを付ける（保護されるのは fav だけ）。
+        // 最古にだけタグを付ける（名前は問わない）。
         {
             let conn = s.lock().unwrap();
-            for (path, tag) in [(&p1, "fav"), (&p2, "仕事")] {
-                let id: i64 = conn
-                    .query_row("SELECT id FROM clips WHERE image_path = ?1", [path], |r| {
-                        r.get(0)
-                    })
-                    .unwrap();
-                crate::tags::set_tags(&conn, id, &[tag.into()]).unwrap();
-            }
+            let id: i64 = conn
+                .query_row("SELECT id FROM clips WHERE image_path = ?1", [&p1], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            crate::tags::set_tags(&conn, id, &["仕事".into()]).unwrap();
         }
 
-        // 上限 50（合計 200）。fav は消さないので、p2 だけ削除。
+        // 上限 50（合計 200）。タグ付きは消さないので、p2 だけ削除。
         enforce_image_limit(&s, 50).unwrap();
-        assert!(std::path::Path::new(&p1).exists()); // fav は残る
+        assert!(std::path::Path::new(&p1).exists()); // タグ付きは残る
         assert!(!std::path::Path::new(&p2).exists());
     }
 
