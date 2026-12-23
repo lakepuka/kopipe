@@ -64,7 +64,7 @@
 .search::placeholder {
   color: color-mix(in srgb, var(--fg) 38%, transparent);
 }
-/* 入力欄の中に収める小さめトグル（正規表現・タグ）。 */
+/* 入力欄の中に収める小さめトグル（正規表現・タグ・画像）。 */
 .affix-btn {
   flex-shrink: 0;
   border: none;

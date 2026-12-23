@@ -77,12 +77,13 @@ pub(crate) fn query_clips(
     query: &str,
     limit: i64,
     offset: i64,
+    images_only: bool,
     use_regex: bool,
 ) -> Result<Vec<Clip>, String> {
     let parsed = parse_query(query);
 
     if use_regex {
-        return search_by_regex(conn, &parsed, limit, offset);
+        return search_by_regex(conn, &parsed, limit, offset, images_only);
     }
 
     let mut conditions: Vec<String> = Vec::new();
@@ -99,6 +100,9 @@ pub(crate) fn query_clips(
     for tag in &parsed.tags {
         conditions.push(TAG_MATCH.to_string());
         params.push(tag.clone());
+    }
+    if images_only {
+        conditions.push("kind = 'image'".to_string());
     }
     let where_clause = if conditions.is_empty() {
         "1=1".to_string()
@@ -131,6 +135,7 @@ fn search_by_regex(
     parsed: &ParsedQuery,
     limit: i64,
     offset: i64,
+    images_only: bool,
 ) -> Result<Vec<Clip>, String> {
     use regex::RegexBuilder;
 
@@ -144,6 +149,9 @@ fn search_by_regex(
     for tag in &parsed.tags {
         conditions.push(TAG_MATCH.to_string());
         params.push(tag.clone());
+    }
+    if images_only {
+        conditions.push("kind = 'image'".to_string());
     }
     let where_clause = if conditions.is_empty() {
         "1=1".to_string()

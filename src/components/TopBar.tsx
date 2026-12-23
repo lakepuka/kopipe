@@ -5,12 +5,14 @@ import { useT } from "../i18n";
 import { openSettings } from "../services/api";
 
 // メインウィンドウ上部の一体型バー。
-// ドラッグ移動・ブランド・検索・正規表現/タグトグル・設定/閉じる。
+// ドラッグ移動・ブランド・検索・正規表現/タグ/画像トグル・設定/閉じる。
 export function TopBar({
   query,
   onQueryChange,
   useRegex,
   onToggleRegex,
+  imagesOnly,
+  onToggleImages,
   allTags,
   activeTags,
   onToggleTag,
@@ -19,6 +21,8 @@ export function TopBar({
   onQueryChange: (v: string) => void;
   useRegex: boolean;
   onToggleRegex: () => void;
+  imagesOnly: boolean;
+  onToggleImages: () => void;
   allTags: string[];
   activeTags: string[];
   onToggleTag: (name: string) => void;
@@ -125,6 +129,29 @@ export function TopBar({
               </svg>
             </button>
           )}
+          <button
+            type="button"
+            className={`affix-btn${imagesOnly ? " toggled" : ""}`}
+            onClick={onToggleImages}
+            title={imagesOnly ? t("images_on") : t("images_off")}
+            aria-pressed={imagesOnly}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <title>{imagesOnly ? t("images_on") : t("images_off")}</title>
+              <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+              <circle cx="5.5" cy="6" r="1" fill="currentColor" stroke="none" />
+              <path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3" />
+            </svg>
+          </button>
         </div>
         <button
           type="button"

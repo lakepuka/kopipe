@@ -21,11 +21,12 @@ export type Clip = {
 // 注: Rust の snake_case 引数は JS では camelCase で渡す（Tauri が自動変換）。
 export function searchClips(
   query: string,
+  imagesOnly: boolean,
   useRegex: boolean,
   limit = 100,
   offset = 0,
 ): Promise<Clip[]> {
-  return invoke<Clip[]>("search_clips", { query, limit, offset, useRegex });
+  return invoke<Clip[]>("search_clips", { query, limit, offset, imagesOnly, useRegex });
 }
 
 export const deleteClip = (id: number) => invoke("delete_clip", { id });

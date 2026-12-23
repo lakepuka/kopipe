@@ -25,7 +25,7 @@ kopipe（コピペ）は、**おしゃれでサクサク動く** Windows のク�
 - **Private by design**: history lives only on your machine — nothing is uploaded
 - Automatic clipboard history: text, files/folders (`CF_HDROP`), images (PNG)
 - Rich text: keeps HTML so links/formatting survive a paste; view Plain / HTML / Web
-- Regex / keyword search, deduplicated history
+- Regex / keyword search, images‑only filter, deduplicated history
 - Add a note and tags to any item; search matches them too (`tag:work,sql` to filter).
   Images tagged `fav` are never auto‑deleted by the image size limit; bookmarks from
   earlier versions become the `fav` tag

@@ -166,12 +166,13 @@ pub fn search_clips(
     query: String,
     limit: i64,
     offset: i64,
+    images_only: bool,
     use_regex: bool,
     state: State<'_, AppState>,
 ) -> Result<Vec<Clip>, String> {
     // コマンドは「ロックを取って純関数を呼ぶ」だけに薄く保つ（テストしやすさのため）。
     let conn = state.lock()?;
-    crate::clip_search::query_clips(&conn, &query, limit, offset, use_regex)
+    crate::clip_search::query_clips(&conn, &query, limit, offset, images_only, use_regex)
 }
 
 /// 指定 id の履歴を削除する。画像行なら PNG ファイルも消す。
@@ -278,7 +279,7 @@ mod tests {
         assert!(record_clip(&s, "hello").unwrap());
 
         let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false).unwrap();
+        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
         assert_eq!(all.len(), 2); // hello は 1 件だけ（重複しない）
         assert_eq!(all[0].content, "hello"); // 繰り上がって先頭
     }
@@ -289,13 +290,13 @@ mod tests {
         record_text(&s, "Tokyo", Some("<b>Tokyo</b>")).unwrap();
         {
             let conn = s.lock().unwrap();
-            let all = query_clips(&conn, "", 100, 0, false).unwrap();
+            let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
             assert_eq!(all[0].html.as_deref(), Some("<b>Tokyo</b>"));
         }
         // 同じプレーン内容を別の HTML で再コピー → 1 件のまま、HTML は最新で上書き。
         record_text(&s, "Tokyo", Some("<i>Tokyo</i>")).unwrap();
         let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false).unwrap();
+        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].html.as_deref(), Some("<i>Tokyo</i>"));
     }
@@ -437,9 +438,14 @@ mod tests {
         let conn = s.lock().unwrap();
 
         // "hello" は大文字小文字無視で 2 件ヒット。
-        assert_eq!(query_clips(&conn, "hello", 100, 0, false).unwrap().len(), 2);
+        assert_eq!(
+            query_clips(&conn, "hello", 100, 0, false, false)
+                .unwrap()
+                .len(),
+            2
+        );
         // "hello world" は AND で 1 件のみ。
-        let r = query_clips(&conn, "hello world", 100, 0, false).unwrap();
+        let r = query_clips(&conn, "hello world", 100, 0, false, false).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].content, "Hello World");
     }
@@ -460,12 +466,19 @@ mod tests {
 
         // 本文に無い語でも、説明とタグ名で引ける。
         assert_eq!(
-            query_clips(&conn, "ひな形", 100, 0, false).unwrap().len(),
+            query_clips(&conn, "ひな形", 100, 0, false, false)
+                .unwrap()
+                .len(),
             1
         );
-        assert_eq!(query_clips(&conn, "仕事", 100, 0, false).unwrap().len(), 1);
+        assert_eq!(
+            query_clips(&conn, "仕事", 100, 0, false, false)
+                .unwrap()
+                .len(),
+            1
+        );
         // 付いているタグは結果にも入る。
-        let r = query_clips(&conn, "AAA", 100, 0, false).unwrap();
+        let r = query_clips(&conn, "AAA", 100, 0, false, false).unwrap();
         assert_eq!(r[0].tags, vec!["仕事"]);
         assert_eq!(r[0].note.as_deref(), Some("請求書のひな形"));
     }
@@ -486,21 +499,23 @@ mod tests {
 
         // 1 つなら「仕事」が付いた 2 件。
         assert_eq!(
-            query_clips(&conn, "tag:仕事", 100, 0, false).unwrap().len(),
+            query_clips(&conn, "tag:仕事", 100, 0, false, false)
+                .unwrap()
+                .len(),
             2
         );
         // カンマ区切りは AND（絞り込み）なので 1 件。
-        let r = query_clips(&conn, "tag:仕事,SQL", 100, 0, false).unwrap();
+        let r = query_clips(&conn, "tag:仕事,SQL", 100, 0, false, false).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].content, "one");
         // 本文の語と併用できる。
         assert!(
-            query_clips(&conn, "two tag:仕事", 100, 0, false)
+            query_clips(&conn, "two tag:仕事", 100, 0, false, false)
                 .unwrap()
                 .len()
                 == 1
         );
-        assert!(query_clips(&conn, "two tag:SQL", 100, 0, false)
+        assert!(query_clips(&conn, "two tag:SQL", 100, 0, false, false)
             .unwrap()
             .is_empty());
     }
@@ -522,11 +537,16 @@ mod tests {
         crate::tags::set_note(&conn, id, "四月分").unwrap();
 
         // 正規表現とタグ絞り込みの併用。
-        let r = query_clips(&conn, r"tag:経理 order-\d+", 100, 0, true).unwrap();
+        let r = query_clips(&conn, r"tag:経理 order-\d+", 100, 0, false, true).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].content, "order-123");
         // 説明も正規表現の対象。
-        assert_eq!(query_clips(&conn, "四.分", 100, 0, true).unwrap().len(), 1);
+        assert_eq!(
+            query_clips(&conn, "四.分", 100, 0, false, true)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -548,7 +568,7 @@ mod tests {
         record_clip(&s, "keep me").unwrap();
 
         let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false).unwrap();
+        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
         assert_eq!(all[0].content, "keep me");
         assert_eq!(all[0].note.as_deref(), Some("大事なメモ"));
         assert_eq!(all[0].tags, vec!["仕事"]);
@@ -562,7 +582,7 @@ mod tests {
         record_clip(&s, "a").unwrap();
         record_clip(&s, "b").unwrap();
         let conn = s.lock().unwrap();
-        let r = query_clips(&conn, "  ", 100, 0, false).unwrap();
+        let r = query_clips(&conn, "  ", 100, 0, false, false).unwrap();
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].content, "b"); // 新しい順
     }
@@ -574,7 +594,12 @@ mod tests {
             record_clip(&s, &format!("item{i}")).unwrap();
         }
         let conn = s.lock().unwrap();
-        assert_eq!(query_clips(&conn, "item", 3, 0, false).unwrap().len(), 3);
+        assert_eq!(
+            query_clips(&conn, "item", 3, 0, false, false)
+                .unwrap()
+                .len(),
+            3
+        );
     }
 
     #[test]
@@ -585,9 +610,9 @@ mod tests {
         }
         let conn = s.lock().unwrap();
         // 新しい順は item4,3,2,1,0。2 件ずつページング。
-        let p0 = query_clips(&conn, "item", 2, 0, false).unwrap();
-        let p1 = query_clips(&conn, "item", 2, 2, false).unwrap();
-        let p2 = query_clips(&conn, "item", 2, 4, false).unwrap();
+        let p0 = query_clips(&conn, "item", 2, 0, false, false).unwrap();
+        let p1 = query_clips(&conn, "item", 2, 2, false, false).unwrap();
+        let p2 = query_clips(&conn, "item", 2, 4, false, false).unwrap();
         assert_eq!(
             p0.iter().map(|c| c.content.clone()).collect::<Vec<_>>(),
             ["item4", "item3"]
@@ -609,12 +634,12 @@ mod tests {
         record_clip(&s, "order-abc").unwrap();
         let conn = s.lock().unwrap();
 
-        let r = query_clips(&conn, r"\d{3}", 100, 0, true).unwrap();
+        let r = query_clips(&conn, r"\d{3}", 100, 0, false, true).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].content, "order-123");
 
         // 不正な正規表現は Err。
-        assert!(query_clips(&conn, "(", 100, 0, true).is_err());
+        assert!(query_clips(&conn, "(", 100, 0, false, true).is_err());
     }
 
     #[test]
@@ -623,11 +648,40 @@ mod tests {
         record_clip(&s, "hello").unwrap();
         record_image(&s, "C:/x/abc.png", "abc").unwrap();
         let conn = s.lock().unwrap();
-        let all = query_clips(&conn, "", 100, 0, false).unwrap();
+        let all = query_clips(&conn, "", 100, 0, false, false).unwrap();
         assert_eq!(all.len(), 2);
         // 新しい順なので先頭が画像。
         assert_eq!(all[0].kind, "image");
         assert_eq!(all[0].image_path.as_deref(), Some("C:/x/abc.png"));
+    }
+
+    #[test]
+    fn images_only_filters_and_combines_with_other_conditions() {
+        let s = mem();
+        record_image(&s, "C:/x/1.png", "h1").unwrap();
+        record_clip(&s, "memo").unwrap();
+        record_files(&s, "C:/x/photo.png").unwrap(); // 画像ファイルのパスは「画像」ではない
+        record_image(&s, "C:/x/2.png", "h2").unwrap();
+        let conn = s.lock().unwrap();
+        for (hash, note) in [("h1", "memo one"), ("h2", "two")] {
+            let id: i64 = conn
+                .query_row("SELECT id FROM clips WHERE hash = ?1", [hash], |r| r.get(0))
+                .unwrap();
+            crate::tags::set_note(&conn, id, note).unwrap();
+            crate::tags::set_tags(&conn, id, &[hash.into()]).unwrap();
+        }
+        let paths = |query: &str, limit, offset, regex| -> Vec<String> {
+            query_clips(&conn, query, limit, offset, true, regex)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.image_path.unwrap())
+                .collect()
+        };
+        assert_eq!(paths("", 100, 0, false), ["C:/x/2.png", "C:/x/1.png"]);
+        assert_eq!(paths("", 1, 1, false), ["C:/x/1.png"]); // ページング
+        assert_eq!(paths("memo", 100, 0, false), ["C:/x/1.png"]); // 説明の語と併用
+        assert_eq!(paths("tag:h2", 100, 0, false), ["C:/x/2.png"]); // タグと併用
+        assert_eq!(paths("^memo", 100, 0, true), ["C:/x/1.png"]); // 正規表現と併用
     }
 
     // テスト用に指定サイズのダミー画像ファイルを作り、画像行として登録してパスを返す。
@@ -787,7 +841,7 @@ mod tests {
         assert!(delete_clip_inner(&conn, id).is_err());
         assert!(clear_clips_inner(&conn, "image").is_err());
         assert!(!Path::new(&ok).exists()); // 消せるものは消えている
-        let left: Vec<String> = query_clips(&conn, "", 100, 0, false)
+        let left: Vec<String> = query_clips(&conn, "", 100, 0, false, false)
             .unwrap()
             .into_iter()
             .filter_map(|c| c.image_path)

@@ -197,7 +197,7 @@ mod tests {
         for _ in 0..2 {
             let s = open_state(&path).unwrap();
             let conn = s.lock().unwrap();
-            let all = crate::clip_search::query_clips(&conn, "", 100, 0, false).unwrap();
+            let all = crate::clip_search::query_clips(&conn, "", 100, 0, false, false).unwrap();
             assert_eq!(all.len(), 2);
             assert!(all[0].tags.is_empty()); // b
             assert_eq!(all[1].tags, vec!["fav"]); // a
