@@ -6,7 +6,7 @@ import { useT } from "../i18n";
 // 行に並べるタグの上限。これを超えた分は「+n」にまとめる（右側を膨らませない）。
 const MAX_ROW_TAGS = 2;
 
-// 履歴1行。ブックマークは右上角の青いコーナーリボンで表現、操作はホバーで出る ⋮（表示専用）。
+// 履歴1行。操作はホバーで出る ⋮（表示専用）。
 // 先頭の種別バッジはクリックで中身を確認できる（テキスト全文/HTML ソース/エクスプローラー/画像拡大）。
 // メニュー本体は App 側で座標指定して描画するため、ここでは開く要求だけ出す。
 export function ClipRow({
@@ -47,7 +47,7 @@ export function ClipRow({
 
   return (
     <li
-      className={`clip-row${clip.bookmark ? " bookmark" : ""}`}
+      className="clip-row"
       // 行ごとに 1 つだけタブ停止し、Enter でペースト（行内のボタンはタブ順から外す）。
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The row is the single keyboard stop; nested action buttons are removed from tab order.
       tabIndex={0}

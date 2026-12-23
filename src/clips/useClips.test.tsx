@@ -20,7 +20,6 @@ const clip = (id: number, content: string): Clip => ({
   id,
   content,
   created_at: 0,
-  bookmark: false,
   kind: "text",
   image_path: null,
   html: null,

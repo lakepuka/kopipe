@@ -8,8 +8,6 @@
   --fg: #e8f1ef;
   --bg: #16201e;
   --accent: #2dd4bf;
-  /* ブックマークの目印色（テーマ非依存の青）。 */
-  --bookmark: #3b82f6;
   /* 上の3色から派生する面・枠の色。 */
   --surface: color-mix(in srgb, var(--fg) 7%, var(--bg));
   --border: color-mix(in srgb, var(--fg) 16%, transparent);
@@ -253,10 +251,6 @@ input[type="radio"]:checked::after {
 .icon-btn.toggled {
   color: var(--accent);
   background-color: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.icon-btn.bookmark.toggled {
-  color: var(--bookmark);
-  background-color: color-mix(in srgb, var(--bookmark) 16%, transparent);
 }
 
 /* 更新通知バナー（控えめなアクセント帯）。リストの上に固定で出す。 */

@@ -10,7 +10,6 @@ export function ClipMenu({
   onCopy,
   onPastePlain,
   onEditMeta,
-  onToggleBookmark,
   onDelete,
   onClose,
 }: {
@@ -21,7 +20,6 @@ export function ClipMenu({
   onCopy: () => void;
   onPastePlain: () => void;
   onEditMeta: () => void;
-  onToggleBookmark: () => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
@@ -78,9 +76,6 @@ export function ClipMenu({
           {t("edit_note_tags")}
         </button>
         <div className="menu-sep" />
-        <button type="button" onClick={onToggleBookmark}>
-          {clip.bookmark ? t("bookmark_remove") : t("bookmark_add")}
-        </button>
         <button type="button" onClick={onDelete} style={{ color: "tomato" }}>
           {t("delete")}
         </button>

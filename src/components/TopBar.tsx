@@ -5,14 +5,12 @@ import { useT } from "../i18n";
 import { openSettings } from "../services/api";
 
 // メインウィンドウ上部の一体型バー。
-// ドラッグ移動・ブランド・検索・正規表現/ブックマークトグル・設定/閉じる。
+// ドラッグ移動・ブランド・検索・正規表現/タグトグル・設定/閉じる。
 export function TopBar({
   query,
   onQueryChange,
   useRegex,
   onToggleRegex,
-  bookmarksOnly,
-  onToggleBookmarks,
   allTags,
   activeTags,
   onToggleTag,
@@ -21,8 +19,6 @@ export function TopBar({
   onQueryChange: (v: string) => void;
   useRegex: boolean;
   onToggleRegex: () => void;
-  bookmarksOnly: boolean;
-  onToggleBookmarks: () => void;
   allTags: string[];
   activeTags: string[];
   onToggleTag: (name: string) => void;
@@ -129,27 +125,6 @@ export function TopBar({
               </svg>
             </button>
           )}
-          <button
-            type="button"
-            className={`affix-btn bookmark${bookmarksOnly ? " toggled" : ""}`}
-            onClick={onToggleBookmarks}
-            title={bookmarksOnly ? t("bookmark_on") : t("bookmark_off")}
-            aria-pressed={bookmarksOnly}
-          >
-            <svg
-              viewBox="0 0 16 16"
-              width="13"
-              height="13"
-              fill={bookmarksOnly ? "currentColor" : "none"}
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-              aria-hidden
-            >
-              <title>{bookmarksOnly ? t("bookmark_on") : t("bookmark_off")}</title>
-              <path d="M4 2.5h8v11l-4-3-4 3z" />
-            </svg>
-          </button>
         </div>
         <button
           type="button"

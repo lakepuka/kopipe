@@ -77,13 +77,12 @@ pub(crate) fn query_clips(
     query: &str,
     limit: i64,
     offset: i64,
-    bookmarks_only: bool,
     use_regex: bool,
 ) -> Result<Vec<Clip>, String> {
     let parsed = parse_query(query);
 
     if use_regex {
-        return search_by_regex(conn, &parsed, limit, offset, bookmarks_only);
+        return search_by_regex(conn, &parsed, limit, offset);
     }
 
     let mut conditions: Vec<String> = Vec::new();
@@ -100,9 +99,6 @@ pub(crate) fn query_clips(
     for tag in &parsed.tags {
         conditions.push(TAG_MATCH.to_string());
         params.push(tag.clone());
-    }
-    if bookmarks_only {
-        conditions.push("bookmark = 1".to_string());
     }
     let where_clause = if conditions.is_empty() {
         "1=1".to_string()
@@ -135,7 +131,6 @@ fn search_by_regex(
     parsed: &ParsedQuery,
     limit: i64,
     offset: i64,
-    bookmarks_only: bool,
 ) -> Result<Vec<Clip>, String> {
     use regex::RegexBuilder;
 
@@ -149,9 +144,6 @@ fn search_by_regex(
     for tag in &parsed.tags {
         conditions.push(TAG_MATCH.to_string());
         params.push(tag.clone());
-    }
-    if bookmarks_only {
-        conditions.push("bookmark = 1".to_string());
     }
     let where_clause = if conditions.is_empty() {
         "1=1".to_string()

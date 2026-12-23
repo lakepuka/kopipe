@@ -140,7 +140,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             clips::list_clips,
             clips::search_clips,
-            clips::toggle_bookmark,
             clips::delete_clip,
             image_storage::image_data_url,
             image_storage::image_thumb_data_url,

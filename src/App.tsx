@@ -29,7 +29,6 @@ import {
   pasteClip,
   pasteText,
   revealPath,
-  toggleBookmark,
 } from "./services/api";
 
 type MenuState = { clip: Clip; x: number; y: number };
@@ -156,12 +155,11 @@ function App() {
     const unlisten = listen("main-shown", () => {
       if (!resetOnShow.current) return;
       search.setQuery(""); // tag: の絞り込みも検索文字列に入っているのでこれで消える
-      search.setBookmarksOnly(false);
     });
     return () => {
       unlisten.then((f) => f());
     };
-  }, [search.setQuery, search.setBookmarksOnly]);
+  }, [search.setQuery]);
 
   // 初回起動時のみ：オンボーディング（言語→ようこそ→自動起動）を表示する。
   useEffect(() => {
@@ -207,16 +205,6 @@ function App() {
     setMenu(null);
     try {
       await pasteText(c.content);
-    } catch (e) {
-      search.setError(String(e));
-    }
-  }
-
-  async function handleToggleBookmark(id: number) {
-    try {
-      await toggleBookmark(id);
-      setMenu(null);
-      await search.refresh();
     } catch (e) {
       search.setError(String(e));
     }
@@ -275,8 +263,6 @@ function App() {
         onQueryChange={search.setQuery}
         useRegex={search.useRegex}
         onToggleRegex={() => search.setUseRegex((v) => !v)}
-        bookmarksOnly={search.bookmarksOnly}
-        onToggleBookmarks={() => search.setBookmarksOnly((v) => !v)}
         allTags={tags.tags}
         activeTags={parseTagQuery(search.query).tags}
         onToggleTag={(name) => search.setQuery(toggleTagInQuery(search.query, name))}
@@ -324,7 +310,6 @@ function App() {
             setMeta({ clip: menu.clip, x: menu.x, y: menu.y, focus: "note" });
             setMenu(null);
           }}
-          onToggleBookmark={() => handleToggleBookmark(menu.clip.id)}
           onDelete={() => handleDelete(menu.clip.id)}
           onClose={() => setMenu(null)}
         />
