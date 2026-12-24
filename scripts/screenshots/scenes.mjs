@@ -1,50 +1,9 @@
 // scenes.mjs — 撮影する画面の一覧（構図・背景・撮影前の操作）。
-// キーが assets/screenshots/<名前>.png のファイル名になる。
-import fs from "node:fs";
+// キーが assets/screenshots/<名前>.png のファイル名になる（動画の demo だけ .webp）。
+import { demo } from "./demo.mjs";
+import { app, arcs, DARK, icon, page, TEAL } from "./parts.mjs";
 
-const DARK = { bg: "#0c2f29", back: "#123f37", front: "#17544a" };
-const TEAL = { bg: "#2dd4bf", back: "#25c2ae", front: "#5fe3d2" };
-
-const icon = fs
-  .readFileSync(new URL("../../assets/icon.svg", import.meta.url), "utf8")
-  .replace('width="1024" height="1024"', 'width="100%" height="100%"');
-
-// --- 部品 ---
-
-// アプリ本体。既定の大きさは tauri.conf.json の main と同じ。
-function app({ theme = "kopipe", lang = "en", view, width = 580, height = 540, style = "" } = {}) {
-  const query = new URLSearchParams({ theme, lang, ...(view && { view }) });
-  return `<div class="window" style="width:${width}px;height:${height}px;${style}">
-    <iframe width="${width}" height="${height}" src="/index.html?${query}"></iframe>
-  </div>`;
-}
-
-// 背景の模様。アプリアイコンの二重の弧を大きく敷く。
-function arcs({ back, front }, width, left, top) {
-  const d = "M307 246C532 246 584 348 584 430C584 512 532 614 307 614";
-  const attrs = 'fill="none" stroke-width="113" stroke-linecap="round"';
-  return `<svg class="arcs" style="width:${width}px;left:${left}px;top:${top}px" viewBox="150 130 700 760">
-    <path d="${d}" stroke="${back}" ${attrs}/>
-    <path d="${d}" stroke="${front}" ${attrs} transform="translate(154,174)"/>
-  </svg>`;
-}
-
-const page = (background, body, css = "") => `<!doctype html><meta charset="utf-8"><style>
-  * { box-sizing: border-box }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: ${background} }
-  body { position: relative; display: grid; place-items: center;
-    font-family: "Segoe UI Variable Display", "Segoe UI", "Yu Gothic UI", sans-serif }
-  iframe { border: 0; display: block }
-  .arcs { position: absolute }
-  /* 角丸・影・細い枠は OS が付けるものなので、ここで再現する。 */
-  .window { position: relative; overflow: hidden; border-radius: 9px;
-    box-shadow: 0 0 0 1px #0003, 0 4px 10px #0003, 0 26px 60px #0007 }
-  .window::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
-    box-shadow: inset 0 0 0 1px #ffffff24; pointer-events: none }
-  ${css}
-</style>${body}`;
-
-const onArcs = (colors, body) => page(colors.bg, arcs(colors, 900, 60, -150) + body);
+const onArcs = (colors, body) => page(colors.bg, arcs(colors, 900, -20, -150) + body);
 
 function ogImage(lang) {
   const ja = lang === "ja";
@@ -58,8 +17,8 @@ function ogImage(lang) {
     DARK.bg,
     `${arcs(DARK, 760, 520, -90)}
      <div class="copy"><div class="icon">${icon}</div><h1>kopipe</h1><p>${title}</p><small>${sub}</small></div>
-     ${app({ lang, style: "position:absolute;left:590px;top:62px" })}`,
-    `.copy { position: absolute; left: 64px; top: 118px; width: 490px; color: #e8f1ef }
+     ${app({ lang, style: "position:absolute;left:690px;top:45px" })}`,
+    `.copy { position: absolute; left: 64px; top: 118px; width: 590px; color: #e8f1ef }
      .icon { width: 84px; height: 84px }
      h1 { font-size: 68px; line-height: 1; margin: 22px 0 20px; letter-spacing: -.03em }
      p { font-size: ${ja ? 31 : 35}px; line-height: 1.35; margin: 0 0 24px; font-weight: 600 }
@@ -67,13 +26,14 @@ function ogImage(lang) {
   );
 }
 
+// 380px 以下ではタグが隠れる（clips/meta.css）ので、テーマの差し色が見える幅にする。
 const themes = page(
   DARK.bg,
   `${arcs(DARK, 1150, 130, -190)}
    <div class="grid">${["kopipe", "light", "mint", "grape", "honey", "sky"]
-     .map((theme) => app({ theme, width: 400, height: 300 }))
+     .map((theme) => app({ theme, width: 390, height: 330 }))
      .join("")}</div>`,
-  `.grid { position: relative; display: grid; grid-template-columns: repeat(3, 400px); gap: 36px }
+  `.grid { position: relative; display: grid; grid-template-columns: repeat(3, 390px); gap: 36px }
    .window { box-shadow: 0 6px 14px #0006 }`, // 隣の窓に影が落ちないよう短くする
 );
 
@@ -125,7 +85,7 @@ const selectPart = async ({ win, $, $$, row, sleep }) => {
 // --- 一覧 ---
 
 const hero = (colors, options, action) => ({
-  size: [860, 660],
+  size: [700, 660],
   html: onArcs(colors, app(options)),
   action,
 });
@@ -136,7 +96,7 @@ export const scenes = {
   "hero-dark-ja": hero(DARK, { lang: "ja" }),
   "hero-light-ja": hero(TEAL, { theme: "light", lang: "ja" }),
 
-  "feature-search": { ...hero(DARK, { height: 240 }, filterByTag), size: [860, 360] },
+  "feature-search": { ...hero(DARK, { height: 240 }, filterByTag), size: [700, 360] },
   "feature-menu": hero(DARK, {}, openTagMenu),
   "feature-notes-tags": hero(DARK, {}, editNote),
   "feature-rich-text": hero(DARK, {}, openWebView),
@@ -145,15 +105,19 @@ export const scenes = {
   // 大きさは system/window.rs の設定ウィンドウと同じ。
   "feature-settings": {
     ...hero(DARK, { view: "settings", width: 440, height: 380 }),
-    size: [860, 500],
+    size: [700, 500],
   },
 
-  themes: { size: [1344, 720], html: themes },
+  // 動くデモ（アニメーション WebP）。
+  demo: demo("en"),
+  "demo-ja": demo("ja"),
+
+  themes: { size: [1314, 780], html: themes },
   // OGP は 1200×630 が標準なので等倍で書き出す。
   "og-image": { size: [1200, 630], html: ogImage("en"), scale: 1 },
   "og-image-ja": { size: [1200, 630], html: ogImage("ja"), scale: 1 },
 
   // 背景透過（個人サイトなどで好きな背景に載せる用）。
-  "window-dark": { size: [700, 660], html: page("transparent", app()) },
-  "window-light": { size: [700, 660], html: page("transparent", app({ theme: "light" })) },
+  "window-dark": { size: [560, 660], html: page("transparent", app()) },
+  "window-light": { size: [560, 660], html: page("transparent", app({ theme: "light" })) },
 };

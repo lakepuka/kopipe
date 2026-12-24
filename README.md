@@ -21,7 +21,7 @@ kopipe（コピペ）は、**おしゃれでサクサク動く** Windows のク�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hero-dark.png">
-    <img src="assets/screenshots/hero-light.png" alt="kopipe main window showing clipboard history" width="860">
+    <img src="assets/screenshots/hero-light.png" alt="kopipe main window showing clipboard history" width="700">
   </picture>
 </p>
 
@@ -37,23 +37,32 @@ kopipe（コピペ）は、**おしゃれでサクサク動く** Windows のク�
 - Summon with a double‑tap of Ctrl (or Shift, or a custom shortcut)
 - Themes, English / 日本語, optional launch at PC login (runs in the tray)
 
+### Summon, search, paste
+
+Double‑tap Ctrl, search your history, and click an item. It lands right where you were typing.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/screenshots/hero-dark.png">
+  <img src="assets/screenshots/demo.webp" alt="Double-tapping Ctrl over a chat, searching the history for why, and pasting the result as a reply" width="860">
+</picture>
+
 ### Paste just the part you need
 
 Open any item, select some of the text, and paste only that.
 
-<img src="assets/screenshots/feature-paste-selection.png" alt="A tracking number selected inside a copied message, with the Paste selection only button enabled" width="720">
+<img src="assets/screenshots/feature-paste-selection.png" alt="A tracking number selected inside a copied message, with the Paste selection only button enabled" width="600">
 
 ### Find it by tag
 
 Tag the items you reuse, then filter with one click or by typing `tag:sql`.
 
-<img src="assets/screenshots/feature-search.png" alt="History filtered to three items tagged sql" width="720">
+<img src="assets/screenshots/feature-search.png" alt="History filtered to three items tagged sql" width="600">
 
 ### Keep the formatting
 
 Copied HTML keeps its links and tables. View it as plain text, HTML source, or a rendered page.
 
-<img src="assets/screenshots/feature-rich-text.png" alt="Web view rendering a copied table with a link" width="720">
+<img src="assets/screenshots/feature-rich-text.png" alt="Web view rendering a copied table with a link" width="600">
 
 ### Pick a theme
 

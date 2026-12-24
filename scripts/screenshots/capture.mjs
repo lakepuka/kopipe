@@ -1,4 +1,4 @@
-// capture.mjs — README・紹介ページ用のスクリーンショットを撮る。
+// capture.mjs — README・紹介ページ用のスクリーンショットと動くデモを撮る。
 //
 //   pnpm screenshots                    全部撮り直す
 //   pnpm screenshots hero-dark themes   名前を指定して撮る
@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 import { scenes } from "./scenes.mjs";
+import { createRecorder } from "./webp.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = path.join(ROOT, "assets/screenshots");
@@ -63,6 +64,10 @@ async function launchBrowser(profileDir) {
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // 外部へ通信させない
     // 「Web」プレビューの sandbox iframe が別プロセスになると、2 倍の解像度指定が届かず縮んで写る。
     "--disable-features=IsolateSandboxedIframes",
+    // 並列で開いた窓どうしが重なっても、隠れた側の描画を後回しにさせない（極端に遅くなる）。
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--disable-background-timer-throttling",
     "about:blank",
   ]);
   const url = await new Promise((resolve, reject) => {
@@ -101,7 +106,13 @@ async function launchBrowser(profileDir) {
   };
   const send = (method, params = {}, sessionId) =>
     new Promise((resolve, reject) => {
-      pending.set(++lastId, { resolve, reject });
+      // 応答が返らないまま無言で止まらないよう、どの命令で詰まったかを出して失敗にする。
+      const timer = setTimeout(() => reject(new Error(`応答がない: ${method}`)), 15000);
+      const settle = (done) => (value) => {
+        clearTimeout(timer);
+        done(value);
+      };
+      pending.set(++lastId, { resolve: settle(resolve), reject: settle(reject) });
       socket.send(JSON.stringify({ id: lastId, method, params, sessionId }));
     });
   const close = async () => {
@@ -132,7 +143,7 @@ function pageHelpers() {
     },
     openMenu(row) {
       const { left, top } = row.getBoundingClientRect();
-      const at = { clientX: left + 190, clientY: top + 14 };
+      const at = { clientX: left + 60, clientY: top + 14 };
       row.dispatchEvent(
         new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, ...at }),
       );
@@ -141,8 +152,9 @@ function pageHelpers() {
 }
 
 async function capture({ send, errors }, origin, mock, name) {
-  const { size, action, scale = 2 } = scenes[name];
-  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  const { size, action, record, scale = 2 } = scenes[name];
+  // 裏に回ったタブは入力や撮影に応答しなくなることがあるので、別々のウィンドウで開く。
+  const { targetId } = await send("Target.createTarget", { url: "about:blank", newWindow: true });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const tab = (method, params) => send(method, params, sessionId);
   errors.set(sessionId, []);
@@ -165,6 +177,7 @@ async function capture({ send, errors }, origin, mock, name) {
   const { exceptionDetails } = await tab("Runtime.evaluate", {
     expression: `(async () => {
       const helpers = (${pageHelpers})();
+      for (let i = 0; i < 50 && !helpers.$(".container"); i++) await helpers.sleep(100);
       if (!helpers.$(".container")) throw new Error("アプリが描画されていない");
       // 裏のタブでは CSS の遷移が進まず、途中の色のまま写るので切っておく。
       const style = helpers.win.document.createElement("style");
@@ -176,12 +189,22 @@ async function capture({ send, errors }, origin, mock, name) {
     awaitPromise: true,
   });
   const failures = errors.get(sessionId);
+  let image;
+  if (record && !exceptionDetails) {
+    const recorder = await createRecorder(send, tab, size, scale);
+    await record({ tab, shot: recorder.shot });
+    image = await recorder.finish();
+  }
   if (exceptionDetails) failures.push(exceptionDetails.exception?.description);
   // 崩れた画面で既存の画像を上書きしないよう、エラーがあれば保存しない。
   if (failures.length > 0) throw new Error(failures.join("\n"));
 
-  const { data } = await tab("Page.captureScreenshot", { format: "png" });
-  fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, "base64"));
+  if (record) {
+    fs.writeFileSync(path.join(OUT, `${name}.webp`), image);
+  } else {
+    const { data } = await tab("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, "base64"));
+  }
   await send("Target.closeTarget", { targetId });
 }
 
